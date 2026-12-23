@@ -124,7 +124,8 @@ window.PadelCloud = (function () {
         scoreA: m.score_a,
         scoreB: m.score_b,
         status: m.status,
-        submittedBy: m.submitted_by
+        submittedBy: m.submitted_by,
+        updatedAt: m.updated_at || null
       });
     });
 

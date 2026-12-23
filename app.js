@@ -1191,37 +1191,300 @@ async function deletePlayer(pid) {
   state.players = state.players.filter(p=>p.id!==pid); saveState(); closeModal(); showToast('Jugador eliminado.', 'info'); renderAll();
 }
 
+function getOffsetISODate(days) {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 function openCreateTournamentModal() {
   if (!canCreateTournament()) { openAuthModal('player'); return showToast('Inicia sesión como Jugador o Admin para crear un torneo.', 'info'); }
+  const allIds = state.players.map(p => p.id);
+  const autoCourts = Math.max(1, Math.min(2, Math.floor(allIds.length / 4) || 1));
+  const autoRounds = allIds.length >= 4 ? Math.min(11, Math.max(3, allIds.length - 1)) : 7;
+  ui.ntDraft = {
+    name: `Americano #${state.tournaments.length + 1}`,
+    datePreset: 'today',
+    date: getOffsetISODate(0),
+    format: 'americano',
+    points: 24,
+    courts: autoCourts,
+    rounds: autoRounds,
+    freeScore: false,
+    playerIds: [...allIds]
+  };
+  renderCreateTournamentModal();
+}
+
+function syncNTName() {
+  const el = document.getElementById('nt-name');
+  if (el && ui.ntDraft) ui.ntDraft.name = el.value;
+}
+function setNTFormat(fmt) {
+  syncNTName();
+  ui.ntDraft.format = fmt;
+  if (/^(Americano|Mexicano) #\d+$/.test(ui.ntDraft.name.trim())) {
+    ui.ntDraft.name = `${fmt === 'mexicano' ? 'Mexicano' : 'Americano'} #${state.tournaments.length + 1}`;
+  }
+  renderCreateTournamentModal();
+}
+function setNTPoints(pts) { syncNTName(); ui.ntDraft.points = pts; renderCreateTournamentModal(); }
+function setNTDatePreset(preset) {
+  syncNTName();
+  ui.ntDraft.datePreset = preset;
+  if (preset === 'today') ui.ntDraft.date = getOffsetISODate(0);
+  else if (preset === 'tomorrow') ui.ntDraft.date = getOffsetISODate(1);
+  renderCreateTournamentModal();
+}
+function setNTCustomDate(val) { syncNTName(); ui.ntDraft.date = val; ui.ntDraft.datePreset = 'custom'; }
+function stepNTCourts(delta) {
+  syncNTName();
+  const maxC = Math.max(1, Math.min(8, Math.floor(ui.ntDraft.playerIds.length / 4) || 1));
+  ui.ntDraft.courts = Math.max(1, Math.min(maxC, ui.ntDraft.courts + delta));
+  renderCreateTournamentModal();
+}
+function stepNTRounds(delta) {
+  syncNTName();
+  ui.ntDraft.rounds = Math.max(1, Math.min(15, ui.ntDraft.rounds + delta));
+  renderCreateTournamentModal();
+}
+function applyOptimalRounds() {
+  syncNTName();
+  const n = ui.ntDraft.playerIds.length;
+  if (n >= 4) ui.ntDraft.rounds = Math.min(15, n - 1);
+  renderCreateTournamentModal();
+}
+function toggleNTFree() { syncNTName(); ui.ntDraft.freeScore = !ui.ntDraft.freeScore; renderCreateTournamentModal(); }
+function toggleNTPlayer(pid) {
+  syncNTName();
+  const idx = ui.ntDraft.playerIds.indexOf(pid);
+  if (idx >= 0) ui.ntDraft.playerIds.splice(idx, 1);
+  else ui.ntDraft.playerIds.push(pid);
+  const maxC = Math.max(1, Math.floor(ui.ntDraft.playerIds.length / 4) || 1);
+  if (ui.ntDraft.courts > maxC) ui.ntDraft.courts = maxC;
+  renderCreateTournamentModal();
+}
+function selectAllNTPlayers(all) {
+  syncNTName();
+  ui.ntDraft.playerIds = all ? state.players.map(p => p.id) : [];
+  const maxC = Math.max(1, Math.floor(ui.ntDraft.playerIds.length / 4) || 1);
+  ui.ntDraft.courts = Math.max(1, Math.min(ui.ntDraft.courts || 1, maxC));
+  renderCreateTournamentModal();
+}
+
+function renderCreateTournamentModal() {
+  const d = ui.ntDraft;
+  if (!d) return;
+  const count = d.playerIds.length;
+  const maxCourts = Math.max(1, Math.min(8, Math.floor(count / 4) || 1));
+  const activeCourts = Math.max(1, Math.min(d.courts, maxCourts));
+  const resting = Math.max(0, count - activeCourts * 4);
+  const isWhist = (count === 4 && activeCourts === 1) || (WHIST_STARTERS[count] && activeCourts === count / 4);
+  const estMin = Math.round((d.format === 'mexicano' ? Math.max(5, d.rounds) : d.rounds) * (d.points * 0.45 + 2.5));
+  const pointOptions = [
+    { v: 16, tag: 'Rápido' },
+    { v: 20, tag: 'Ágil' },
+    { v: 21, tag: 'Club' },
+    { v: 24, tag: 'Clásico' },
+    { v: 32, tag: 'Largo' }
+  ];
+
   openModal(`
-    <div class="row between"><h2>Nuevo torneo</h2><button class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
-    <form onsubmit="submitNewTournament(event)" class="stack">
-      <div class="grid-2">
-        <label class="field">Nombre<input id="nt-name" class="input" required value="Americano #${state.tournaments.length+1}"/></label>
-        <label class="field">Fecha<input id="nt-date" class="input" type="date" value="${new Date().toISOString().slice(0,10)}"/></label>
-        <label class="field">Modalidad<select id="nt-format" class="select"><option value="americano">Americano Clásico</option><option value="mexicano">Mexicano (por ranking)</option></select></label>
-        <label class="field">Puntos<select id="nt-points" class="select"><option value="16">16 pts</option><option value="20">20 pts</option><option value="21">21 pts</option><option value="24" selected>24 pts</option><option value="32">32 pts</option></select></label>
-        <label class="field">Canchas<input id="nt-courts" class="input" type="number" min="1" max="8" value="2"/></label>
-        <label class="field">Rondas<input id="nt-rounds" class="input" type="number" min="1" max="15" value="7"/></label>
+    <div class="row between">
+      <div>
+        <h2>Nuevo torneo</h2>
+        <div class="text-xs muted">Configura tocando las opciones visuales</div>
       </div>
-      <label class="row text-xs"><input id="nt-free" type="checkbox"/><span>Permitir marcador libre</span></label>
-      <div class="field">Jugadores (mín. 4)<div class="grid-2" style="max-height:170px;overflow:auto;padding:8px;border:1px solid var(--border);border-radius:10px">${state.players.map(p=>`<label class="row text-xs"><input type="checkbox" name="nt-players" value="${p.id}" checked/>${escapeHtml(p.name)}</label>`).join('')}</div></div>
-      <button class="btn btn-primary btn-full" type="submit">Generar torneo y canchas</button>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">✕</button>
+    </div>
+
+    <form onsubmit="submitNewTournament(event)" class="stack" style="gap:14px">
+      <!-- Nombre -->
+      <div class="nt-section">
+        <span class="nt-label">Nombre del torneo</span>
+        <input id="nt-name" class="input" required value="${escapeAttr(d.name)}" oninput="ui.ntDraft.name=this.value" placeholder="Ej: Americano de los Jueves" />
+      </div>
+
+      <!-- Fecha con botones rápidos -->
+      <div class="nt-section">
+        <span class="nt-label">Fecha</span>
+        <div class="pill-grid-3">
+          <button type="button" class="pill-btn ${d.datePreset==='today'?'selected':''}" onclick="setNTDatePreset('today')">
+            <span class="pill-btn-text">Hoy</span>
+            <span class="pill-btn-sub">${formatDate(getOffsetISODate(0)).slice(0,6)}</span>
+          </button>
+          <button type="button" class="pill-btn ${d.datePreset==='tomorrow'?'selected':''}" onclick="setNTDatePreset('tomorrow')">
+            <span class="pill-btn-text">Mañana</span>
+            <span class="pill-btn-sub">${formatDate(getOffsetISODate(1)).slice(0,6)}</span>
+          </button>
+          <button type="button" class="pill-btn ${d.datePreset==='custom'?'selected':''}" onclick="setNTDatePreset('custom')">
+            <span class="pill-btn-text">Otra fecha</span>
+            <span class="pill-btn-sub">Calendario</span>
+          </button>
+        </div>
+        ${d.datePreset === 'custom' ? `<input id="nt-date" class="input" type="date" value="${escapeAttr(d.date)}" onchange="setNTCustomDate(this.value)" />` : ''}
+      </div>
+
+      <!-- Modalidad (Tarjetas visuales) -->
+      <div class="nt-section">
+        <span class="nt-label">Modalidad</span>
+        <div class="mode-grid">
+          <button type="button" class="mode-card ${d.format==='americano'?'selected':''}" onclick="setNTFormat('americano')">
+            <div class="mode-card-head">
+              <span class="mode-icon">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+              </span>
+              <span class="mode-check">✓</span>
+            </div>
+            <div class="mode-title">Americano</div>
+            <div class="mode-desc">Todos con todos · rotación equilibrada</div>
+          </button>
+          <button type="button" class="mode-card ${d.format==='mexicano'?'selected':''}" onclick="setNTFormat('mexicano')">
+            <div class="mode-card-head">
+              <span class="mode-icon">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
+              </span>
+              <span class="mode-check">✓</span>
+            </div>
+            <div class="mode-title">Mexicano</div>
+            <div class="mode-desc">Empareja por ranking en cada ronda</div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Puntos por partido (Botones táctiles) -->
+      <div class="nt-section">
+        <div class="nt-label-row">
+          <span class="nt-label">Puntos por partido</span>
+          <span class="text-xs muted">Cambio de lado: pt ${Math.floor(d.points/2)}</span>
+        </div>
+        <div class="pill-grid-5">
+          ${pointOptions.map(o => `
+            <button type="button" class="pill-btn ${d.points===o.v?'selected':''}" onclick="setNTPoints(${o.v})">
+              <span class="pill-btn-val tabular-nums">${o.v}</span>
+              <span class="pill-btn-sub">${o.tag}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <!-- Canchas y Rondas (Steppers táctiles) -->
+      <div class="stepper-grid">
+        <div class="stepper-card">
+          <span class="nt-label text-center">Canchas</span>
+          <div class="stepper-controls">
+            <button type="button" class="stepper-btn" ${activeCourts<=1?'disabled':''} onclick="stepNTCourts(-1)" aria-label="Menos canchas">−</button>
+            <span class="stepper-val tabular-nums">${activeCourts}</span>
+            <button type="button" class="stepper-btn" ${activeCourts>=maxCourts?'disabled':''} onclick="stepNTCourts(1)" aria-label="Más canchas">+</button>
+          </div>
+          <div class="stepper-hint">Máx. ${maxCourts} según jugadores</div>
+        </div>
+
+        <div class="stepper-card">
+          <span class="nt-label text-center">Rondas</span>
+          ${d.format === 'mexicano' ? `
+            <div class="stepper-val" style="font-size:14px;padding:7px 0;color:var(--primary)">Dinámico</div>
+            <div class="stepper-hint">Se genera ronda a ronda</div>
+          ` : `
+            <div class="stepper-controls">
+              <button type="button" class="stepper-btn" ${d.rounds<=1?'disabled':''} onclick="stepNTRounds(-1)" aria-label="Menos rondas">−</button>
+              <span class="stepper-val tabular-nums">${d.rounds}</span>
+              <button type="button" class="stepper-btn" ${d.rounds>=15?'disabled':''} onclick="stepNTRounds(1)" aria-label="Más rondas">+</button>
+            </div>
+            <div class="stepper-hint">
+              ${isWhist && d.rounds !== count - 1
+                ? `<a href="#" onclick="event.preventDefault();applyOptimalRounds()">Usar óptimo (${count - 1})</a>`
+                : isWhist ? 'Ciclo completo exacto ✓' : `Sugerido: ${Math.max(3, count - 1)}`}
+            </div>
+          `}
+        </div>
+      </div>
+
+      <!-- Switch Marcador Libre -->
+      <button type="button" class="switch-row" onclick="toggleNTFree()">
+        <div>
+          <div class="text-sm font-semibold">Marcador libre</div>
+          <div class="text-xs muted">No exige que ambos lados sumen exactamente ${d.points} pts</div>
+        </div>
+        <span class="switch-track ${d.freeScore?'on':''}"><span class="switch-thumb"></span></span>
+      </button>
+
+      <!-- Jugadores (Tarjetas con Avatar) -->
+      <div class="nt-section">
+        <div class="nt-label-row">
+          <span class="nt-label">Jugadores (${count} seleccionados)</span>
+          <div class="row" style="gap:6px">
+            <button type="button" class="btn btn-outline btn-sm" onclick="selectAllNTPlayers(true)">Todos</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="selectAllNTPlayers(false)">Limpiar</button>
+          </div>
+        </div>
+        ${state.players.length === 0 ? `
+          <div class="callout callout-warning text-xs">Aún no hay jugadores registrados. Agrega al menos 4 jugadores en la pestaña <strong>Jugadores</strong>.</div>
+        ` : `
+          <div class="player-pick-grid">
+            ${state.players.map(p => {
+              const sel = d.playerIds.includes(p.id);
+              return `
+                <button type="button" class="player-pick-card ${sel?'selected':''}" onclick="toggleNTPlayer('${p.id}')">
+                  ${renderAvatar(p, 'avatar-sm')}
+                  <div class="min-w-0 flex-1">
+                    <div class="text-xs font-bold truncate">${escapeHtml(p.nickname || p.name.split(' ')[0])}</div>
+                    <div class="text-xs muted truncate">${escapeHtml(p.side)}</div>
+                  </div>
+                  <span class="player-pick-check">✓</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        `}
+      </div>
+
+      <!-- Resumen en vivo -->
+      <div class="nt-summary ${count < 4 ? 'warn' : ''}">
+        ${count < 4
+          ? `<span>⚠️ Selecciona al menos <strong>4 jugadores</strong> (faltan ${4 - count}).</span>`
+          : `<span><strong>${count} jug.</strong> · <strong>${activeCourts} ${activeCourts===1?'cancha':'canchas'}</strong>${resting ? ` · ${resting} descansa(n)` : ''} · ~${estMin} min</span>
+             ${d.format === 'americano' && isWhist ? `<span class="badge badge-success">Whist exacto ✓</span>` : `<span class="badge">${d.format === 'mexicano' ? 'Por ranking' : 'Rotación justa'}</span>`}`
+        }
+      </div>
+
+      <button class="btn btn-primary btn-full" type="submit" ${count < 4 ? 'disabled style="opacity:0.5;cursor:not-allowed"' : ''}>
+        Generar torneo y canchas
+      </button>
     </form>
   `);
 }
+
 async function submitNewTournament(e) {
   e.preventDefault(); if (!canCreateTournament()) return showToast('Inicia sesión como Jugador o Admin para crear torneos.', 'error');
-  const ids = [...document.querySelectorAll('input[name="nt-players"]:checked')].map(x=>x.value);
-  if (ids.length < 4) return showToast('Mínimo 4 jugadores.', 'error');
-  const format = document.getElementById('nt-format').value;
-  const pts = parseInt(document.getElementById('nt-points').value, 10);
-  const cc = Math.max(1, Math.min(parseInt(document.getElementById('nt-courts').value,10), Math.floor(ids.length/4)));
-  const tr = Math.max(1, parseInt(document.getElementById('nt-rounds').value, 10));
-  const cNames = Array.from({ length: cc }, (_, i) => state.settings.defaultCourts[i] || `Cancha ${i+1}`);
-  const rounds = buildAmericanoSchedule(shuffle(ids), cc, format==='mexicano'?1:tr, cNames);
-  const creatorId = isAdmin() ? (ui.auth.playerId || state.players.find(p=>p.isAdmin)?.id || null) : ui.auth.playerId;
-  const nt = { id: 't'+Date.now(), name: document.getElementById('nt-name').value.trim(), date: document.getElementById('nt-date').value, format, status: 'active', pointsPerMatch: pts, freeScore: document.getElementById('nt-free').checked, courtsCount: cc, totalRounds: format==='mexicano'?1:tr, playerIds: ids, courtNames: cNames, rounds, createdBy: creatorId, createdAt: new Date().toISOString() };
+  syncNTName();
+  const d = ui.ntDraft;
+  if (!d) return;
+  const ids = [...d.playerIds];
+  if (ids.length < 4) return showToast('Selecciona al menos 4 jugadores.', 'error');
+  const format = d.format;
+  const pts = d.points;
+  const cc = Math.max(1, Math.min(d.courts, Math.floor(ids.length / 4)));
+  const tr = Math.max(1, Math.min(15, d.rounds));
+  const cNames = Array.from({ length: cc }, (_, i) => state.settings.defaultCourts[i] || `Cancha ${i + 1}`);
+  const rounds = buildAmericanoSchedule(shuffle(ids), cc, format === 'mexicano' ? 1 : tr, cNames);
+  const creatorId = isAdmin() ? (ui.auth.playerId || state.players.find(p => p.isAdmin)?.id || null) : ui.auth.playerId;
+  const nt = {
+    id: 't' + Date.now(),
+    name: (d.name || '').trim() || `Americano #${state.tournaments.length + 1}`,
+    date: d.date || getOffsetISODate(0),
+    format,
+    status: 'active',
+    pointsPerMatch: pts,
+    freeScore: !!d.freeScore,
+    courtsCount: cc,
+    totalRounds: format === 'mexicano' ? 1 : tr,
+    playerIds: ids,
+    courtNames: cNames,
+    rounds,
+    createdBy: creatorId,
+    createdAt: new Date().toISOString()
+  };
   if (window.PadelCloud?.isEnabled()) {
     try {
       const newId = await window.PadelCloud.createTournament(nt);
@@ -1381,34 +1644,41 @@ function importBackupJSON(e) {
 }
 function confirmResetDemo() { openModal(`<h2>Restaurar datos demo</h2><p class="text-sm muted">Reemplazará los datos actuales.</p><div class="row" style="justify-content:flex-end"><button class="btn btn-outline btn-sm" onclick="closeModal()">Cancelar</button><button class="btn btn-danger btn-sm" onclick="state=generateSeedState();saveState();ui.selectedTournamentId=state.tournaments[0].id;ui.selectedRound=getDefaultRoundIndex(state.tournaments[0]);closeModal();renderAll();showToast('Datos restaurados.','info')">Restaurar</button></div>`, true); }
 
-// DISABLE ZOOM (móvil pinch/doble toque y escritorio Ctrl+rueda / Ctrl+±)
+// DISABLE ZOOM (iOS Safari, Android Chrome y escritorio — capture phase)
 (function disableZoom() {
-  if (typeof document === 'undefined' || !document.addEventListener) return;
+  if (typeof window === 'undefined' || !window.addEventListener) return;
+  const prevent = e => e.preventDefault();
   ['gesturestart', 'gesturechange', 'gestureend'].forEach(ev => {
-    document.addEventListener(ev, e => e.preventDefault(), { passive: false });
+    window.addEventListener(ev, prevent, { passive: false, capture: true });
+    document.addEventListener(ev, prevent, { passive: false, capture: true });
   });
-  document.addEventListener('touchstart', e => {
+  window.addEventListener('touchstart', e => {
     if (e.touches && e.touches.length > 1) e.preventDefault();
-  }, { passive: false });
-  document.addEventListener('touchmove', e => {
-    if (e.touches && e.touches.length > 1) e.preventDefault();
-  }, { passive: false });
+  }, { passive: false, capture: true });
+  window.addEventListener('touchmove', e => {
+    if ((e.touches && e.touches.length > 1) || (typeof e.scale === 'number' && e.scale !== 1)) {
+      e.preventDefault();
+    }
+  }, { passive: false, capture: true });
   let lastTouchEnd = 0;
-  document.addEventListener('touchend', e => {
+  window.addEventListener('touchend', e => {
     const now = Date.now();
-    if (now - lastTouchEnd <= 300 && !e.target?.closest?.('button, input, select, textarea, a, label')) {
+    if (now - lastTouchEnd <= 320 && !e.target?.closest?.('button, input, select, textarea, a, label')) {
       e.preventDefault();
     }
     lastTouchEnd = now;
-  }, { passive: false });
-  document.addEventListener('wheel', e => {
+  }, { passive: false, capture: true });
+  window.addEventListener('dblclick', e => {
+    if (!e.target?.closest?.('input, textarea')) e.preventDefault();
+  }, { passive: false, capture: true });
+  window.addEventListener('wheel', e => {
     if (e.ctrlKey || e.metaKey) e.preventDefault();
-  }, { passive: false });
-  document.addEventListener('keydown', e => {
+  }, { passive: false, capture: true });
+  window.addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '0', 'Add', 'Subtract'].includes(e.key)) {
       e.preventDefault();
     }
-  });
+  }, { capture: true });
 })();
 
 // INIT

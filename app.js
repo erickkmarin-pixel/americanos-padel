@@ -629,11 +629,13 @@ function renderPadelCourtCard(match, t) {
   if (isEditing) {
     if (!perm.allowed) {
       inlineHudHtml = `
-        <div class="court-inline-hud court-lock-hud" onclick="event.stopPropagation()">
-          <div class="text-xs font-semibold" style="max-width:260px">🔒 ${escapeHtml(perm.reason)}</div>
-          <div class="row" style="gap:8px">
-            <button type="button" class="inline-hud-btn cancel" onclick="closeInlineScore()">Cerrar</button>
-            <button type="button" class="inline-hud-btn save" onclick="closeInlineScore();openAuthModal()">Entrar</button>
+        <div class="court-inline-hud" onclick="event.stopPropagation()">
+          <div class="inline-hud-card court-lock-card">
+            <div class="text-xs font-semibold" style="max-width:260px">🔒 ${escapeHtml(perm.reason)}</div>
+            <div class="row" style="gap:8px">
+              <button type="button" class="inline-hud-btn cancel" onclick="closeInlineScore()">Cerrar</button>
+              <button type="button" class="inline-hud-btn save" onclick="closeInlineScore();openAuthModal()">Entrar</button>
+            </div>
           </div>
         </div>
       `;
@@ -643,35 +645,37 @@ function renderPadelCourtCard(match, t) {
       const total = t.pointsPerMatch;
       inlineHudHtml = `
         <div class="court-inline-hud" onclick="event.stopPropagation()">
-          <div class="inline-hud-top">
-            <div class="inline-hud-teams">
-              <span class="inline-team-tag"><span class="inline-team-dot" style="background:#38bdf8"></span>${escapeHtml(teamALabel)}</span>
-              <span style="opacity:.55">vs</span>
-              <span class="inline-team-tag"><span class="inline-team-dot" style="background:#fb923c"></span>${escapeHtml(teamBLabel)}</span>
+          <div class="inline-hud-card">
+            <div class="inline-hud-top">
+              <div class="inline-hud-teams">
+                <span class="inline-team-tag"><span class="inline-team-dot" style="background:#38bdf8"></span>${escapeHtml(teamALabel)}</span>
+                <span style="opacity:.55">vs</span>
+                <span class="inline-team-tag"><span class="inline-team-dot" style="background:#fb923c"></span>${escapeHtml(teamBLabel)}</span>
+              </div>
+              <button type="button" class="inline-hud-close" onclick="closeInlineScore()" aria-label="Cerrar">✕</button>
             </div>
-            <button type="button" class="inline-hud-close" onclick="closeInlineScore()" aria-label="Cerrar">✕</button>
-          </div>
 
-          <div class="inline-hud-scores">
-            <div class="inline-score-pill team-a">
-              <button type="button" class="inline-score-btn" onclick="stepInlineScore('A',-1)" aria-label="Restar Dupla A">−</button>
-              <input id="inline-score-a" class="inline-score-input tabular-nums" type="number" inputmode="numeric" min="0" value="${sA}" oninput="syncInlineScore('A',this.value)" />
-              <button type="button" class="inline-score-btn" onclick="stepInlineScore('A',1)" aria-label="Sumar Dupla A">+</button>
+            <div class="inline-hud-scores">
+              <div class="inline-score-pill team-a">
+                <button type="button" class="inline-score-btn" onclick="stepInlineScore('A',-1)" aria-label="Restar Dupla A">−</button>
+                <input id="inline-score-a" class="inline-score-input tabular-nums" type="number" inputmode="numeric" min="0" value="${sA}" oninput="syncInlineScore('A',this.value)" />
+                <button type="button" class="inline-score-btn" onclick="stepInlineScore('A',1)" aria-label="Sumar Dupla A">+</button>
+              </div>
+              <span class="inline-score-sep">−</span>
+              <div class="inline-score-pill team-b">
+                <button type="button" class="inline-score-btn" onclick="stepInlineScore('B',-1)" aria-label="Restar Dupla B">−</button>
+                <input id="inline-score-b" class="inline-score-input tabular-nums" type="number" inputmode="numeric" min="0" value="${sB}" oninput="syncInlineScore('B',this.value)" />
+                <button type="button" class="inline-score-btn" onclick="stepInlineScore('B',1)" aria-label="Sumar Dupla B">+</button>
+              </div>
             </div>
-            <span class="inline-score-sep">−</span>
-            <div class="inline-score-pill team-b">
-              <button type="button" class="inline-score-btn" onclick="stepInlineScore('B',-1)" aria-label="Restar Dupla B">−</button>
-              <input id="inline-score-b" class="inline-score-input tabular-nums" type="number" inputmode="numeric" min="0" value="${sB}" oninput="syncInlineScore('B',this.value)" />
-              <button type="button" class="inline-score-btn" onclick="stepInlineScore('B',1)" aria-label="Sumar Dupla B">+</button>
-            </div>
-          </div>
 
-          <div class="inline-hud-bottom">
-            <span id="inline-score-total" class="inline-hud-total tabular-nums">${t.freeScore ? 'Marcador libre' : `${sA + sB} / ${total} pts`}</span>
-            <div class="inline-hud-actions">
-              ${canManageActiveTournament(t) && match.status !== 'scheduled' ? `<button type="button" class="inline-hud-btn clear" onclick="clearMatchScore('${t.id}','${match.id}')" title="Borrar marcador">🗑️</button>` : ''}
-              <button type="button" class="inline-hud-btn cancel" onclick="closeInlineScore()">Cancelar</button>
-              <button type="button" class="inline-hud-btn save" onclick="saveInlineScore()">✓ ${perm.mode==='pending'?'Enviar':'Guardar'}</button>
+            <div class="inline-hud-bottom">
+              <span id="inline-score-total" class="inline-hud-total tabular-nums">${t.freeScore ? 'Marcador libre' : `${sA + sB} / ${total} pts`}</span>
+              <div class="inline-hud-actions">
+                ${canManageActiveTournament(t) && match.status !== 'scheduled' ? `<button type="button" class="inline-hud-btn clear" onclick="clearMatchScore('${t.id}','${match.id}')" title="Borrar marcador">🗑️</button>` : ''}
+                <button type="button" class="inline-hud-btn cancel" onclick="closeInlineScore()">Cancelar</button>
+                <button type="button" class="inline-hud-btn save" onclick="saveInlineScore()">✓ ${perm.mode==='pending'?'Enviar':'Guardar'}</button>
+              </div>
             </div>
           </div>
         </div>
@@ -766,6 +770,9 @@ function renderCanchasView() {
               ${state.tournaments.map(x=>`<option value="${x.id}" ${x.id===t.id?'selected':''}>${escapeHtml(x.name)}</option>`).join('')}
             </select>
             ${canCreateTournament()?`<button class="btn btn-primary btn-sm" onclick="openCreateTournamentModal()">+ Nuevo</button>`:''}
+            ${canCreateTournament() && (t.status==='finished' || allRoundsDone)
+              ? `<button class="btn btn-outline btn-sm" onclick="openRepeatTournamentModal('${t.id}')">🔁 Repetir torneo</button>`
+              : ''}
             ${t.status==='active' && canManageActiveTournament(t)
               ? `<button class="btn ${allRoundsDone?'btn-success':'btn-outline-danger'} btn-sm" onclick="toggleTournamentStatus('${t.id}')">🏁 Terminar torneo</button>`
               : t.status==='finished' && canReopenTournament()
@@ -781,7 +788,19 @@ function renderCanchasView() {
               <strong>🎉 ¡Última ronda completada!</strong>
               <div class="text-xs muted">Duración del torneo: <strong>${dur.hasKnownEnd ? dur.shortText : dur.clockText}</strong></div>
             </div>
-            ${canManageActiveTournament(t) ? `<button class="btn btn-success btn-sm" onclick="toggleTournamentStatus('${t.id}')">🏁 Terminar y cerrar torneo</button>` : ''}
+            <div class="row-wrap">
+              ${canManageActiveTournament(t) ? `<button class="btn btn-success btn-sm" onclick="toggleTournamentStatus('${t.id}')">🏁 Terminar y cerrar</button>` : ''}
+              ${canCreateTournament() ? `<button class="btn btn-primary btn-sm" onclick="openRepeatTournamentModal('${t.id}')">🔁 Jugar otro igual</button>` : ''}
+            </div>
+          </div>
+        ` : ''}
+        ${t.status==='finished' && canCreateTournament() ? `
+          <div class="callout callout-primary">
+            <div>
+              <strong>🏆 Torneo cerrado</strong>
+              <div class="text-xs muted">¿Quieren echar otro con los mismos jugadores y reglas?</div>
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="openRepeatTournamentModal('${t.id}')">🔁 Repetir torneo</button>
           </div>
         ` : ''}
         <div class="row-wrap between" style="padding-top:8px;border-top:1px solid var(--border)">
@@ -880,6 +899,7 @@ function renderTorneosView() {
                 <option value="diff" ${ui.standingsSort==='diff'?'selected':''}>Diferencia</option>
                 <option value="wins" ${ui.standingsSort==='wins'?'selected':''}>Ganados</option>
               </select>
+              ${canCreateTournament()?`<button class="btn btn-primary btn-sm" onclick="openRepeatTournamentModal('${t.id}')">🔁 Repetir</button>`:''}
               ${t.status==='active'&&canManageActiveTournament(t)?`<button class="btn btn-outline btn-sm" onclick="toggleTournamentStatus('${t.id}')">🏁 Terminar torneo</button>`:t.status==='finished'&&canReopenTournament()?`<button class="btn btn-outline btn-sm" onclick="toggleTournamentStatus('${t.id}')">🔓 Reabrir</button>`:''}
               ${canDeleteTournament(t)?`<button class="btn btn-outline-danger btn-sm" onclick="confirmDeleteTournament('${t.id}')">Eliminar</button>`:t.status==='finished'?`<span class="badge badge-muted" title="Solo el Admin puede borrar torneos cerrados">🔒 Protegido</span>`:''}
             </div>
@@ -915,8 +935,11 @@ function renderTorneosView() {
               ${(dInfo.isLive || dInfo.hasKnownEnd) ? `<span class="t-meta-chip tabular-nums">⏱️ ${dInfo.isLive ? `<span data-live-duration="clock" data-tid="${item.id}">${dInfo.clockText}</span>` : dInfo.shortText}</span>` : ''}
             </div>
             <div class="row between" style="padding-top:8px;border-top:1px solid var(--border)">
-              <span class="text-xs font-semibold">${ch?`${item.status==='finished'?'🏆':'👑'} ${escapeHtml(ch.name)}`:'Sin resultados'}</span>
-              <a href="#" class="text-xs font-semibold" onclick="event.stopPropagation();event.preventDefault();selectTournament('${item.id}');navigate('canchas')">Canchas →</a>
+              <span class="text-xs font-semibold truncate">${ch?`${item.status==='finished'?'🏆':'👑'} ${escapeHtml(ch.name)}`:'Sin resultados'}</span>
+              <div class="row" style="gap:8px;flex-shrink:0">
+                ${canCreateTournament()?`<button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11.5px" onclick="event.stopPropagation();openRepeatTournamentModal('${item.id}')">🔁 Repetir</button>`:''}
+                <a href="#" class="text-xs font-semibold" onclick="event.stopPropagation();event.preventDefault();selectTournament('${item.id}');navigate('canchas')">Canchas →</a>
+              </div>
             </div>
           </div>`;
         }).join('')}
@@ -2249,6 +2272,181 @@ async function submitNewTournament(e) {
   }
   state.tournaments.unshift(nt); ui.inlineScore = null; ui.selectedTournamentId = nt.id; ui.selectedRound = 1; ui.tab = 'canchas';
   saveState(); closeModal(); showToast(`Torneo "${nt.name}" iniciado.`, 'success'); renderAll();
+}
+
+function getNextRepeatedTournamentName(baseName) {
+  const raw = String(baseName || '').trim() || 'Americano';
+  const existing = new Set(state.tournaments.map(t => String(t.name || '').trim().toLowerCase()));
+  const m = raw.match(/^(.*?)(\s*#?\s*)(\d+)$/);
+  let prefix = raw;
+  let sep = ' #';
+  let num = 2;
+  if (m) {
+    const parsed = parseInt(m[3], 10);
+    const looksLikeYear = !m[2].includes('#') && parsed >= 1900 && parsed <= 2100;
+    if (!looksLikeYear && !isNaN(parsed)) {
+      prefix = m[1].trimEnd();
+      sep = m[2] || ' ';
+      num = parsed + 1;
+    }
+  }
+  let candidate = `${prefix}${sep}${num}`.trim();
+  let guard = 0;
+  while (existing.has(candidate.toLowerCase()) && guard < 500) {
+    num += 1;
+    candidate = `${prefix}${sep}${num}`.trim();
+    guard += 1;
+  }
+  return candidate;
+}
+
+function openRepeatTournamentModal(tId) {
+  if (!canCreateTournament()) return showToast('Inicia sesión como Jugador o Admin para repetir un torneo.', 'error');
+  const src = getTournament(tId);
+  if (!src) return;
+  const validPlayerIds = (src.playerIds || []).filter(id => state.players.some(p => p.id === id));
+  const suggestedName = getNextRepeatedTournamentName(src.name);
+  if (validPlayerIds.length < 4) {
+    showToast('Faltan jugadores del torneo original; ajusta la lista antes de iniciar.', 'error');
+    openEditRepeatTournament(tId, suggestedName);
+    return;
+  }
+  const pts = Math.max(4, Math.min(99, parseInt(src.pointsPerMatch, 10) || 24));
+  const maxCourts = Math.max(1, Math.min(8, Math.floor(validPlayerIds.length / 4)));
+  const courts = Math.max(1, Math.min(src.courtsCount || 1, maxCourts));
+  const rounds = src.format === 'mexicano'
+    ? 1
+    : Math.max(1, Math.min(15, (src.rounds && src.rounds.length) || src.totalRounds || Math.min(15, validPlayerIds.length - 1)));
+  const formatLabel = src.format === 'mexicano' ? 'Mexicano' : 'Americano';
+
+  openModal(`
+    <div class="row between">
+      <div>
+        <h2>🔁 Repetir torneo</h2>
+        <div class="text-xs muted">Misma configuración que ${escapeHtml(src.name)}, con parejas nuevas</div>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">✕</button>
+    </div>
+
+    <form onsubmit="submitRepeatTournament(event, '${src.id}')" class="stack" style="gap:12px">
+      <div class="nt-section">
+        <span class="nt-label">Nombre del nuevo torneo</span>
+        <input id="repeat-t-name" class="input" required value="${escapeAttr(suggestedName)}" placeholder="Ej: Americano #5" />
+      </div>
+
+      <div class="callout text-xs" style="line-height:1.65">
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          <span class="badge">${formatLabel}</span>
+          <span class="badge">${pts} pts${src.freeScore ? ' · libre' : ''}</span>
+          <span class="badge">${validPlayerIds.length} jugadores</span>
+          <span class="badge">${courts} ${courts === 1 ? 'cancha' : 'canchas'}</span>
+          <span class="badge">${src.format === 'mexicano' ? 'Rondas por ranking' : `${rounds} rondas`}</span>
+          ${src.location ? `<span class="badge">📍 ${escapeHtml(src.location)}</span>` : ''}
+        </div>
+      </div>
+
+      <div class="row between" style="gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn btn-outline btn-sm" onclick="openEditRepeatTournament('${src.id}')">✏️ Ajustar opciones</button>
+        <button type="submit" class="btn btn-primary btn-sm">🎾 ¡Jugar otro!</button>
+      </div>
+    </form>
+  `, true);
+}
+
+function openEditRepeatTournament(tId, forcedName) {
+  const src = getTournament(tId);
+  if (!src) return;
+  const inputEl = document.getElementById('repeat-t-name');
+  const chosenName = (inputEl ? inputEl.value : forcedName || '').trim() || getNextRepeatedTournamentName(src.name);
+  const validPlayerIds = (src.playerIds || []).filter(id => state.players.some(p => p.id === id));
+  const ids = validPlayerIds.length ? validPlayerIds : state.players.map(p => p.id);
+  const pts = Math.max(4, Math.min(99, parseInt(src.pointsPerMatch, 10) || 24));
+  const maxCourts = Math.max(1, Math.min(8, Math.floor(ids.length / 4) || 1));
+  const courts = Math.max(1, Math.min(src.courtsCount || 1, maxCourts));
+  const rounds = src.format === 'mexicano'
+    ? Math.max(1, Math.min(15, (src.rounds && src.rounds.length) || 5))
+    : Math.max(1, Math.min(15, (src.rounds && src.rounds.length) || src.totalRounds || Math.min(15, Math.max(1, ids.length - 1))));
+  ui.ntDraft = {
+    name: chosenName,
+    location: src.location || '',
+    date: getOffsetISODate(0),
+    datePreset: 'today',
+    format: src.format === 'mexicano' ? 'mexicano' : 'americano',
+    points: pts,
+    customPointsMode: ![16, 20, 21, 24, 32].includes(pts),
+    courts,
+    rounds,
+    freeScore: !!src.freeScore,
+    playerIds: [...ids]
+  };
+  renderCreateTournamentModal();
+}
+
+async function submitRepeatTournament(e, tId) {
+  e.preventDefault();
+  if (!canCreateTournament()) return showToast('Inicia sesión como Jugador o Admin para repetir un torneo.', 'error');
+  const src = getTournament(tId);
+  if (!src) return;
+  const ids = (src.playerIds || []).filter(id => state.players.some(p => p.id === id));
+  if (ids.length < 4) {
+    showToast('Faltan jugadores del torneo original; ajusta la lista.', 'error');
+    openEditRepeatTournament(tId);
+    return;
+  }
+  const nameInput = document.getElementById('repeat-t-name');
+  const newName = (nameInput ? nameInput.value : '').trim() || getNextRepeatedTournamentName(src.name);
+  const format = src.format === 'mexicano' ? 'mexicano' : 'americano';
+  const pts = Math.max(4, Math.min(99, parseInt(src.pointsPerMatch, 10) || 24));
+  const cc = Math.max(1, Math.min(src.courtsCount || 1, Math.floor(ids.length / 4)));
+  const tr = format === 'mexicano'
+    ? 1
+    : Math.max(1, Math.min(15, (src.rounds && src.rounds.length) || src.totalRounds || Math.min(15, ids.length - 1)));
+  const cNames = Array.from({ length: cc }, (_, i) => (src.courtNames && src.courtNames[i]) || state.settings.defaultCourts[i] || `Cancha ${i + 1}`);
+  const rounds = buildAmericanoSchedule(shuffle(ids), cc, tr, cNames);
+  const creatorId = isAdmin() ? (ui.auth.playerId || state.players.find(p => p.isAdmin)?.id || null) : ui.auth.playerId;
+  const nt = {
+    id: 't' + Date.now(),
+    name: newName,
+    location: (src.location || '').trim(),
+    date: getOffsetISODate(0),
+    format,
+    status: 'active',
+    pointsPerMatch: pts,
+    freeScore: !!src.freeScore,
+    courtsCount: cc,
+    totalRounds: tr,
+    playerIds: [...ids],
+    courtNames: cNames,
+    rounds,
+    createdBy: creatorId,
+    createdAt: new Date().toISOString(),
+    finishedAt: null,
+    durationSec: null
+  };
+  if (window.PadelCloud?.isEnabled()) {
+    try {
+      const newId = await window.PadelCloud.createTournament(nt);
+      ui.inlineScore = null;
+      ui.selectedTournamentId = newId;
+      ui.selectedRound = 1;
+      ui.tab = 'canchas';
+      await refreshCloudState();
+      closeModal();
+      showToast(`Nuevo torneo "${nt.name}" iniciado en vivo.`, 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+    return;
+  }
+  state.tournaments.unshift(nt);
+  ui.inlineScore = null;
+  ui.selectedTournamentId = nt.id;
+  ui.selectedRound = 1;
+  ui.tab = 'canchas';
+  saveState();
+  closeModal();
+  showToast(`Nuevo torneo "${nt.name}" iniciado.`, 'success');
+  renderAll();
 }
 async function handleGenerateMexicano(tId) {
   const t = getTournament(tId);

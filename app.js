@@ -1381,6 +1381,36 @@ function importBackupJSON(e) {
 }
 function confirmResetDemo() { openModal(`<h2>Restaurar datos demo</h2><p class="text-sm muted">Reemplazará los datos actuales.</p><div class="row" style="justify-content:flex-end"><button class="btn btn-outline btn-sm" onclick="closeModal()">Cancelar</button><button class="btn btn-danger btn-sm" onclick="state=generateSeedState();saveState();ui.selectedTournamentId=state.tournaments[0].id;ui.selectedRound=getDefaultRoundIndex(state.tournaments[0]);closeModal();renderAll();showToast('Datos restaurados.','info')">Restaurar</button></div>`, true); }
 
+// DISABLE ZOOM (móvil pinch/doble toque y escritorio Ctrl+rueda / Ctrl+±)
+(function disableZoom() {
+  if (typeof document === 'undefined' || !document.addEventListener) return;
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(ev => {
+    document.addEventListener(ev, e => e.preventDefault(), { passive: false });
+  });
+  document.addEventListener('touchstart', e => {
+    if (e.touches && e.touches.length > 1) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('touchmove', e => {
+    if (e.touches && e.touches.length > 1) e.preventDefault();
+  }, { passive: false });
+  let lastTouchEnd = 0;
+  document.addEventListener('touchend', e => {
+    const now = Date.now();
+    if (now - lastTouchEnd <= 300 && !e.target?.closest?.('button, input, select, textarea, a, label')) {
+      e.preventDefault();
+    }
+    lastTouchEnd = now;
+  }, { passive: false });
+  document.addEventListener('wheel', e => {
+    if (e.ctrlKey || e.metaKey) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', '0', 'Add', 'Subtract'].includes(e.key)) {
+      e.preventDefault();
+    }
+  });
+})();
+
 // INIT
 try { applyTheme(localStorage.getItem(THEME_KEY) || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light')); } catch { applyTheme('light'); }
 state = loadState();

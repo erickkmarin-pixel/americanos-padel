@@ -45,12 +45,15 @@ html, body {
   background: var(--background);
   color: var(--foreground);
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  touch-action: pan-x pan-y;
+  overscroll-behavior-x: none;
   line-height: 1.45;
 }
 
-a { color: var(--link); text-decoration: none; }
+a { color: var(--link); text-decoration: none; touch-action: manipulation; }
 a:hover { text-decoration: underline; }
-button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
+button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; touch-action: manipulation; }
 button { cursor: pointer; background: none; border: none; padding: 0; }
 input[type="file"] { display: none; }
 .tabular-nums { font-variant-numeric: tabular-nums; }
@@ -176,12 +179,16 @@ h3 { margin: 0; font-size: 14px; font-weight: 700; }
 .input, .select, .textarea {
   width: 100%; padding: 8px 12px; border-radius: var(--radius-sm);
   border: 1px solid var(--border); background: var(--background);
-  color: var(--foreground); font-size: 13.5px; font-weight: 400;
+  color: var(--foreground); font-size: 16px; font-weight: 400;
 }
 .input:focus, .select:focus, .textarea:focus {
   outline: 2px solid var(--primary); outline-offset: -1px;
 }
-.select-inline { width: auto; padding: 6px 10px; font-size: 12.5px; font-weight: 500; }
+.select-inline { width: auto; padding: 6px 10px; font-size: 16px; font-weight: 500; }
+@media (min-width: 768px) {
+  .input, .select, .textarea { font-size: 13.5px; }
+  .select-inline { font-size: 12.5px; }
+}
 
 /* Progress */
 .progress-track { height: 8px; border-radius: var(--radius-full); background: var(--secondary); overflow: hidden; }

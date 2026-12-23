@@ -41,6 +41,7 @@ create table if not exists public.tournaments (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   event_date date not null default current_date,
+  location text default '',
   format text check (format in ('americano', 'mexicano')) default 'americano',
   status text check (status in ('active', 'finished')) default 'active',
   points_per_match int not null default 24,
@@ -51,8 +52,14 @@ create table if not exists public.tournaments (
   player_ids uuid[] not null default '{}',
   created_by uuid references auth.users(id) on delete set null,
   created_by_profile uuid references public.profiles(id) on delete set null,
-  created_at timestamptz default now()
+  created_at timestamptz default now(),
+  finished_at timestamptz,
+  duration_sec int
 );
+
+alter table public.tournaments add column if not exists location text default '';
+alter table public.tournaments add column if not exists finished_at timestamptz;
+alter table public.tournaments add column if not exists duration_sec int;
 
 -- 4. Partidos / Rondas
 create table if not exists public.matches (

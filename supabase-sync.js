@@ -136,13 +136,29 @@ window.PadelCloud = (function () {
       }
     });
 
+    const META_PREFIX = '__meta__:';
+    const unpackCourtNamesAndMeta = (arr) => {
+      const courtNames = [];
+      let meta = {};
+      (arr || []).forEach(item => {
+        if (typeof item === 'string' && item.startsWith(META_PREFIX)) {
+          try { meta = Object.assign(meta, JSON.parse(item.slice(META_PREFIX.length))); } catch {}
+        } else {
+          courtNames.push(item);
+        }
+      });
+      return { courtNames, meta };
+    };
+
     const tournaments = (tRes.data || []).map(t => {
       const rMap = matchesByT.get(t.id) || new Map();
       const rounds = [...rMap.values()].sort((a, b) => a.number - b.number);
+      const { courtNames, meta } = unpackCourtNamesAndMeta(t.court_names || []);
       return {
         id: t.id,
         name: t.name,
         date: t.event_date,
+        location: (typeof t.location === 'string' && t.location.trim()) ? t.location.trim() : (meta.location || ''),
         format: t.format,
         status: t.status,
         pointsPerMatch: t.points_per_match,
@@ -150,11 +166,13 @@ window.PadelCloud = (function () {
         courtsCount: t.courts_count,
         totalRounds: t.total_rounds,
         playerIds: t.player_ids || [],
-        courtNames: t.court_names || [],
+        courtNames,
         rounds,
         createdBy: t.created_by_profile || null,
         createdByUser: t.created_by || null,
-        createdAt: t.created_at
+        createdAt: t.created_at,
+        finishedAt: t.finished_at || meta.finishedAt || null,
+        durationSec: typeof t.duration_sec === 'number' ? t.duration_sec : (typeof meta.durationSec === 'number' ? meta.durationSec : null)
       };
     });
 
@@ -170,6 +188,21 @@ window.PadelCloud = (function () {
     if (onStateUpdate) onStateUpdate({ settings, players, tournaments });
     await syncAuthProfile(onAuthUpdate);
     return { settings, players, tournaments };
+  }
+
+  function packCourtNamesWithMeta(courtNames, meta) {
+    const clean = (courtNames || []).filter(x => typeof x === 'string' && !x.startsWith('__meta__:'));
+    const payload = {};
+    if (meta?.location) payload.location = meta.location;
+    if (meta?.finishedAt) payload.finishedAt = meta.finishedAt;
+    if (typeof meta?.durationSec === 'number' && !isNaN(meta.durationSec)) payload.durationSec = Math.max(0, Math.floor(meta.durationSec));
+    if (Object.keys(payload).length) clean.push('__meta__:' + JSON.stringify(payload));
+    return clean;
+  }
+
+  function isMissingColumnError(err) {
+    const msg = String(err?.message || '').toLowerCase();
+    return err?.code === 'PGRST204' || err?.code === '42703' || msg.includes('schema cache') || msg.includes('column');
   }
 
   async function signUp(email, password, name) {
@@ -189,7 +222,8 @@ window.PadelCloud = (function () {
   }
 
   async function createTournament(nt) {
-    const { data: tRow, error: tErr } = await client.from('tournaments').insert({
+    const packedCourts = packCourtNamesWithMeta(nt.courtNames, { location: nt.location || '', finishedAt: null, durationSec: null });
+    const baseRow = {
       name: nt.name,
       event_date: nt.date,
       format: nt.format,
@@ -198,11 +232,22 @@ window.PadelCloud = (function () {
       free_score: !!nt.freeScore,
       courts_count: nt.courtsCount,
       total_rounds: nt.totalRounds,
-      court_names: nt.courtNames,
+      court_names: packedCourts,
       player_ids: nt.playerIds,
       created_by: currentUser?.id || null,
       created_by_profile: currentProfile?.id || null
+    };
+    let { data: tRow, error: tErr } = await client.from('tournaments').insert({
+      ...baseRow,
+      location: nt.location || '',
+      finished_at: null,
+      duration_sec: null
     }).select().single();
+    if (tErr && isMissingColumnError(tErr)) {
+      const retry = await client.from('tournaments').insert(baseRow).select().single();
+      tRow = retry.data;
+      tErr = retry.error;
+    }
     if (tErr) throw tErr;
 
     const matchRows = [];
@@ -272,8 +317,22 @@ window.PadelCloud = (function () {
     if (error) throw error;
   }
 
-  async function updateTournamentStatus(tId, status) {
-    const { error } = await client.from('tournaments').update({ status }).eq('id', tId);
+  async function updateTournamentStatus(tId, status, extra = {}) {
+    const packedCourts = packCourtNamesWithMeta(extra.courtNames || [], {
+      location: extra.location || '',
+      finishedAt: status === 'finished' ? (extra.finishedAt || new Date().toISOString()) : null,
+      durationSec: status === 'finished' ? (typeof extra.durationSec === 'number' ? extra.durationSec : null) : null
+    });
+    const baseUpdate = { status, court_names: packedCourts };
+    let { error } = await client.from('tournaments').update({
+      ...baseUpdate,
+      finished_at: status === 'finished' ? (extra.finishedAt || new Date().toISOString()) : null,
+      duration_sec: status === 'finished' ? (typeof extra.durationSec === 'number' ? Math.max(0, Math.floor(extra.durationSec)) : null) : null
+    }).eq('id', tId);
+    if (error && isMissingColumnError(error)) {
+      const retry = await client.from('tournaments').update(baseUpdate).eq('id', tId);
+      error = retry.error;
+    }
     if (error) throw error;
   }
 

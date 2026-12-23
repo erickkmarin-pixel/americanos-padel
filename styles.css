@@ -253,6 +253,7 @@ h3 { margin: 0; font-size: 14px; font-weight: 700; }
 /* Court SVG wrapper */
 .court-canvas-wrap { padding: 8px; background: var(--background); }
 .court-svg-box {
+  position: relative;
   border-radius: 12px; overflow: hidden;
   box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.28); cursor: pointer;
 }
@@ -571,5 +572,109 @@ tbody tr.clickable:hover { background: var(--secondary); }
 .crop-tools-row {
   display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
 }
+
+/* ============================================================
+   Inline On-Court Score HUD (directly over the court SVG)
+   ============================================================ */
+.court-inline-hud {
+  position: absolute; inset: 0; z-index: 4;
+  background: rgba(8, 17, 32, 0.80);
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  display: flex; flex-direction: column; justify-content: space-between;
+  padding: 10px 10px 9px; color: #f8fafc; cursor: default;
+}
+.inline-hud-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+}
+.inline-hud-teams {
+  display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1;
+  font-size: 11.5px; font-weight: 700;
+}
+.inline-team-tag {
+  display: inline-flex; align-items: center; gap: 4px; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.inline-team-dot { width: 7px; height: 7px; border-radius: 99px; flex-shrink: 0; }
+.inline-hud-close {
+  width: 26px; height: 26px; border-radius: 8px; flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.12); color: #f8fafc;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 700;
+}
+.inline-hud-close:hover { background: rgba(255, 255, 255, 0.22); }
+
+.inline-hud-scores {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+}
+.inline-score-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 5px; border-radius: 14px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1.5px solid rgba(255, 255, 255, 0.2);
+}
+.inline-score-pill.team-a { border-color: rgba(56, 189, 248, 0.85); }
+.inline-score-pill.team-b { border-color: rgba(251, 146, 60, 0.85); }
+.inline-score-btn {
+  width: 34px; height: 34px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.14); color: #ffffff;
+  font-size: 20px; font-weight: 800; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: background 0.12s, transform 0.08s;
+}
+.inline-score-btn:hover { background: rgba(255, 255, 255, 0.24); }
+.inline-score-btn:active { transform: scale(0.92); background: rgba(255, 255, 255, 0.32); }
+.inline-score-input {
+  width: 42px; height: 34px; border: none; background: transparent;
+  color: #ffffff; text-align: center; font-size: 22px; font-weight: 800;
+  padding: 0; outline: none;
+  -moz-appearance: textfield;
+}
+.inline-score-input::-webkit-inner-spin-button,
+.inline-score-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.inline-score-sep { font-size: 16px; font-weight: 800; color: rgba(255, 255, 255, 0.55); }
+
+.inline-hud-bottom {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+}
+.inline-hud-total {
+  font-size: 11px; color: #cbd5e1; font-weight: 600; white-space: nowrap;
+}
+.inline-hud-actions { display: flex; align-items: center; gap: 6px; }
+.inline-hud-btn {
+  padding: 6px 11px; border-radius: 9px; font-size: 12px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  white-space: nowrap;
+}
+.inline-hud-btn.cancel { background: rgba(255, 255, 255, 0.14); color: #f8fafc; }
+.inline-hud-btn.clear { background: rgba(239, 68, 68, 0.24); color: #fca5a5; padding: 6px 8px; }
+.inline-hud-btn.save { background: #22c55e; color: #052e16; }
+.inline-hud-btn.save:active { transform: scale(0.96); }
+
+.court-lock-hud {
+  align-items: center; justify-content: center; text-align: center; gap: 10px; padding: 14px;
+}
+
+/* Tournament Metadata Strip (Venue, Open/Close Date & Time, Duration) */
+.t-meta-grid {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px;
+}
+.t-meta-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 8px; border-radius: 7px;
+  background: var(--secondary); border: 1px solid var(--border);
+  font-size: 11.5px; color: var(--foreground); font-weight: 500;
+}
+.t-meta-chip strong { font-weight: 700; }
+.venue-chip-row {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px;
+}
+.venue-chip {
+  padding: 4px 9px; border-radius: var(--radius-full);
+  border: 1px solid var(--border); background: var(--background);
+  font-size: 11.5px; font-weight: 600; color: var(--muted-foreground);
+}
+.venue-chip:hover { background: var(--secondary); color: var(--foreground); }
+.venue-chip.selected { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+
 
 

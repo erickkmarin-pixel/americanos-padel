@@ -497,14 +497,15 @@ function renderPadelCourtCard(match, t) {
     const nm = escapeHtml(pl?.nickname || pl?.name?.split(' ')[0] || '?');
     const cid = `c-${match.id}-${pl?.id||'x'}-${x}`;
     const av = pl?.photo
-      ? `<clipPath id="${cid}"><circle cx="${x}" cy="${y}" r="18"/></clipPath><image href="${pl.photo}" x="${x-18}" y="${y-18}" width="36" height="36" preserveAspectRatio="xMidYMid slice" clip-path="url(#${cid})"/>`
-      : `<circle cx="${x}" cy="${y}" r="18" fill="${AVATAR_PALETTES[(pl?.colorIdx||0)%AVATAR_PALETTES.length][0]}"/><text x="${x}" y="${y+4.5}" text-anchor="middle" fill="#fff" font-size="12" font-weight="700">${getInitials(pl?.name)}</text>`;
+      ? `<clipPath id="${cid}"><circle cx="${x}" cy="${y}" r="30"/></clipPath><image href="${pl.photo}" x="${x-30}" y="${y-30}" width="60" height="60" preserveAspectRatio="xMidYMid slice" clip-path="url(#${cid})"/>`
+      : `<circle cx="${x}" cy="${y}" r="30" fill="${AVATAR_PALETTES[(pl?.colorIdx||0)%AVATAR_PALETTES.length][0]}"/><text x="${x}" y="${y+6}" text-anchor="middle" fill="#fff" font-size="17" font-weight="800">${getInitials(pl?.name)}</text>`;
     return `<g style="cursor:pointer" onclick="event.stopPropagation();openPlayerModal('${pl?.id||''}')">
-      ${isMe ? `<circle cx="${x}" cy="${y}" r="24" fill="none" stroke="#fde047" stroke-width="3" class="highlight-pulse"/>` : ''}
-      <circle cx="${x}" cy="${y}" r="20" fill="${ring}"/>${av}
-      ${srv ? `<circle cx="${x+15}" cy="${y-14}" r="6" fill="#d9f99d" stroke="#14532d" stroke-width="1.5"/>` : ''}
-      <rect x="${x-36}" y="${y+21}" width="72" height="17" rx="8" fill="rgba(10,22,38,.82)"/>
-      <text x="${x}" y="${y+33}" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="600">${nm.length>9?nm.slice(0,8)+'…':nm}</text>
+      ${isMe ? `<circle cx="${x}" cy="${y}" r="37" fill="none" stroke="#fde047" stroke-width="3.5" class="highlight-pulse"/>` : ''}
+      <circle cx="${x}" cy="${y+2}" r="33" fill="rgba(0,0,0,.28)"/>
+      <circle cx="${x}" cy="${y}" r="33" fill="${ring}"/>${av}
+      ${srv ? `<circle cx="${x+24}" cy="${y-23}" r="7.5" fill="#d9f99d" stroke="#14532d" stroke-width="1.8"/>` : ''}
+      <rect x="${x-44}" y="${y+29}" width="88" height="19" rx="9.5" fill="rgba(10,22,38,.86)"/>
+      <text x="${x}" y="${y+42.5}" text-anchor="middle" fill="#f8fafc" font-size="12.5" font-weight="700">${nm.length>10?nm.slice(0,9)+'…':nm}</text>
     </g>`;
   };
 
@@ -519,26 +520,26 @@ function renderPadelCourtCard(match, t) {
       </div>
       <div class="court-canvas-wrap">
         <div class="court-svg-box" onclick="openScoreModal('${t.id}',${rNum},'${match.id}')">
-          <svg viewBox="0 0 420 210" role="img" aria-label="${escapeAttr(match.courtName)}">
-            <rect width="420" height="210" fill="${theme.wall}"/>
-            <rect x="8" y="8" width="404" height="194" rx="4" fill="${theme.turf}" stroke="${theme.glass}" stroke-width="3"/>
-            <rect x="64" y="10" width="292" height="190" fill="${theme.turfAlt}" opacity="0.45"/>
-            <rect x="14" y="14" width="392" height="182" fill="none" stroke="${theme.line}" stroke-width="2"/>
-            <line x1="76" y1="14" x2="76" y2="196" stroke="${theme.line}" stroke-width="2"/>
-            <line x1="344" y1="14" x2="344" y2="196" stroke="${theme.line}" stroke-width="2"/>
-            <line x1="76" y1="105" x2="344" y2="105" stroke="${theme.line}" stroke-width="1.8"/>
-            <line x1="210" y1="6" x2="210" y2="204" stroke="#fff" stroke-width="4"/>
-            <rect x="18" y="18" width="66" height="18" rx="4" fill="rgba(15,23,42,.68)"/>
-            <text x="51" y="31" text-anchor="middle" fill="${aWin?'#86efac':'#f1f5f9'}" font-size="12" font-weight="700">Dupla A</text>
-            <rect x="336" y="18" width="66" height="18" rx="4" fill="rgba(15,23,42,.68)"/>
-            <text x="369" y="31" text-anchor="middle" fill="${bWin?'#86efac':'#f1f5f9'}" font-size="12" font-weight="700">Dupla B</text>
-            ${node(pA1,114,62,aWin?'#22c55e':'#38bdf8',true)}
-            ${node(pA2,114,146,aWin?'#22c55e':'#38bdf8',false)}
-            ${node(pB1,306,62,bWin?'#22c55e':'#fb923c',false)}
-            ${node(pB2,306,146,bWin?'#22c55e':'#fb923c',false)}
-            <rect x="166" y="79" width="88" height="52" rx="12" fill="rgba(10,22,38,.92)" stroke="${isPend?'#f59e0b':isConf?'#22c55e':'rgba(255,255,255,.4)'}" stroke-width="2"/>
-            <text x="210" y="109" text-anchor="middle" fill="#fff" font-size="19" font-weight="800">${hasScore?`${match.scoreA} - ${match.scoreB}`:'vs'}</text>
-            <text x="210" y="124" text-anchor="middle" fill="#cbd5e1" font-size="12">${t.freeScore?'Libre':`a ${t.pointsPerMatch} pts`}</text>
+          <svg viewBox="0 0 420 252" role="img" aria-label="${escapeAttr(match.courtName)}">
+            <rect width="420" height="252" fill="${theme.wall}"/>
+            <rect x="6" y="6" width="408" height="240" rx="6" fill="${theme.turf}" stroke="${theme.glass}" stroke-width="3"/>
+            <rect x="64" y="8" width="292" height="236" fill="${theme.turfAlt}" opacity="0.45"/>
+            <rect x="12" y="12" width="396" height="228" fill="none" stroke="${theme.line}" stroke-width="2"/>
+            <line x1="74" y1="12" x2="74" y2="240" stroke="${theme.line}" stroke-width="2"/>
+            <line x1="346" y1="12" x2="346" y2="240" stroke="${theme.line}" stroke-width="2"/>
+            <line x1="74" y1="126" x2="346" y2="126" stroke="${theme.line}" stroke-width="1.8"/>
+            <line x1="210" y1="5" x2="210" y2="247" stroke="#fff" stroke-width="4"/>
+            <rect x="16" y="16" width="58" height="17" rx="4" fill="rgba(15,23,42,.68)"/>
+            <text x="45" y="28" text-anchor="middle" fill="${aWin?'#86efac':'#f1f5f9'}" font-size="11" font-weight="700">Dupla A</text>
+            <rect x="346" y="16" width="58" height="17" rx="4" fill="rgba(15,23,42,.68)"/>
+            <text x="375" y="28" text-anchor="middle" fill="${bWin?'#86efac':'#f1f5f9'}" font-size="11" font-weight="700">Dupla B</text>
+            ${node(pA1,110,64,aWin?'#22c55e':'#38bdf8',true)}
+            ${node(pA2,110,179,aWin?'#22c55e':'#38bdf8',false)}
+            ${node(pB1,310,64,bWin?'#22c55e':'#fb923c',false)}
+            ${node(pB2,310,179,bWin?'#22c55e':'#fb923c',false)}
+            <rect x="167" y="99" width="86" height="54" rx="12" fill="rgba(10,22,38,.92)" stroke="${isPend?'#f59e0b':isConf?'#22c55e':'rgba(255,255,255,.4)'}" stroke-width="2"/>
+            <text x="210" y="130" text-anchor="middle" fill="#fff" font-size="19" font-weight="800">${hasScore?`${match.scoreA} - ${match.scoreB}`:'vs'}</text>
+            <text x="210" y="145" text-anchor="middle" fill="#cbd5e1" font-size="11.5">${t.freeScore?'Libre':`a ${t.pointsPerMatch} pts`}</text>
           </svg>
         </div>
       </div>

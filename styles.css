@@ -234,7 +234,7 @@ h3 { margin: 0; font-size: 14px; font-weight: 700; }
 .grid-3-mini { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
 
 /* Court SVG wrapper */
-.court-canvas-wrap { padding: 12px; background: var(--background); }
+.court-canvas-wrap { padding: 8px; background: var(--background); }
 .court-svg-box {
   border-radius: 12px; overflow: hidden;
   box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.28); cursor: pointer;

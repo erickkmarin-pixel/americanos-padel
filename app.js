@@ -1084,7 +1084,10 @@ function openPlayerModal(pid, edit = false) {
       <div class="row between"><h2>Editar perfil</h2><button class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
       <div class="text-center stack" style="align-items:center;gap:8px">
         <div id="edit-avatar-preview">${renderAvatar(p,'avatar-2xl')}</div>
-        <div class="row"><label class="btn btn-primary btn-sm" style="cursor:pointer">📷 Subir foto<input type="file" accept="image/*" onchange="handlePhotoUpload(event,'${p.id}')"/></label>${p.photo?`<button class="btn btn-outline btn-sm" onclick="removePlayerPhoto('${p.id}')">Quitar</button>`:''}</div>
+        <div class="row-wrap" style="justify-content:center">
+          <label class="btn btn-primary btn-sm" style="cursor:pointer">📷 ${p.photo?'Cambiar foto':'Subir foto'}<input type="file" accept="image/*" onchange="handlePhotoUpload(event,'${p.id}')"/></label>
+          ${p.photo?`<button type="button" class="btn btn-outline btn-sm" onclick="recropExistingPhoto('${p.id}')">✂️ Reencuadrar</button><button type="button" class="btn btn-outline btn-sm" onclick="removePlayerPhoto('${p.id}')">Quitar</button>`:''}
+        </div>
       </div>
       <form onsubmit="savePlayerProfile(event,'${p.id}')" class="stack">
         <div class="grid-2">
@@ -1112,18 +1115,307 @@ function openPlayerModal(pid, edit = false) {
     ${editable?`<div class="row" style="justify-content:flex-end"><button class="btn btn-primary btn-sm" onclick="openPlayerModal('${p.id}',true)">📷 Editar perfil / foto</button></div>`:''}
   `);
 }
-async function handlePhotoUpload(e, pid) {
-  const f = e.target.files?.[0]; if (!f) return;
+
+// --- INTERACTIVE CIRCULAR PHOTO CROPPER (Pan + Pinch + Zoom + Rotate) ---
+let cropperState = null;
+
+function loadImageFromSrc(src) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onerror = () => rej(new Error('No se pudo cargar la imagen.'));
+    img.onload = () => res(img);
+    img.src = src;
+  });
+}
+
+function handlePhotoUpload(e, pid) {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onerror = () => showToast('No se pudo leer el archivo.', 'error');
+  reader.onload = async ev => {
+    try {
+      const img = await loadImageFromSrc(ev.target.result);
+      openPhotoCropperModal(pid, img);
+    } catch (err) { showToast(err.message, 'error'); }
+  };
+  reader.readAsDataURL(f);
+}
+
+async function recropExistingPhoto(pid) {
+  const p = getPlayer(pid);
+  if (!p?.photo) return;
   try {
-    const p = getPlayer(pid);
-    const dataUrl = await compressImageToDataURL(f, 240);
-    p.photo = dataUrl;
-    if (window.PadelCloud?.isEnabled()) await window.PadelCloud.updateProfile(pid, p);
-    else saveState();
-    const pr = document.getElementById('edit-avatar-preview'); if (pr) pr.innerHTML = renderAvatar(p,'avatar-2xl');
-    showToast('Foto actualizada.', 'success'); renderAll();
+    const img = await loadImageFromSrc(p.photo);
+    openPhotoCropperModal(pid, img);
   } catch (err) { showToast(err.message, 'error'); }
 }
+
+function clampCropOffsets(cs) {
+  const rotSwapped = Math.abs(cs.rotation % 180) === 90;
+  const effW = rotSwapped ? cs.img.height : cs.img.width;
+  const effH = rotSwapped ? cs.img.width : cs.img.height;
+  const baseScale = cs.stageSize / Math.min(effW, effH);
+  const dw = effW * baseScale * cs.zoom;
+  const dh = effH * baseScale * cs.zoom;
+  const maxX = Math.max(0, (dw - cs.stageSize) / 2);
+  const maxY = Math.max(0, (dh - cs.stageSize) / 2);
+  cs.offsetX = Math.max(-maxX, Math.min(maxX, cs.offsetX));
+  cs.offsetY = Math.max(-maxY, Math.min(maxY, cs.offsetY));
+  return { baseScale, effW, effH, dw, dh };
+}
+
+function drawCropperCanvas() {
+  const cs = cropperState;
+  const canvas = document.getElementById('crop-canvas');
+  if (!cs || !canvas) return;
+  const dpr = 2;
+  const S = cs.stageSize;
+  if (canvas.width !== S * dpr) { canvas.width = S * dpr; canvas.height = S * dpr; }
+  const ctx = canvas.getContext('2d');
+  const { baseScale } = clampCropOffsets(cs);
+
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, S, S);
+  ctx.fillStyle = '#0b1220';
+  ctx.fillRect(0, 0, S, S);
+
+  // Draw transformed image
+  ctx.save();
+  ctx.translate(S / 2 + cs.offsetX, S / 2 + cs.offsetY);
+  ctx.rotate((cs.rotation * Math.PI) / 180);
+  const scale = baseScale * cs.zoom;
+  ctx.drawImage(cs.img, (-cs.img.width * scale) / 2, (-cs.img.height * scale) / 2, cs.img.width * scale, cs.img.height * scale);
+  ctx.restore();
+
+  // Dark mask outside circle
+  const r = S / 2 - 4;
+  ctx.save();
+  ctx.fillStyle = 'rgba(11, 18, 32, 0.58)';
+  ctx.beginPath();
+  ctx.rect(0, 0, S, S);
+  ctx.arc(S / 2, S / 2, r, 0, Math.PI * 2, true);
+  ctx.fill();
+  ctx.restore();
+
+  // Subtle rule-of-thirds guides while dragging/zooming
+  if (cs.activeGesture) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(S / 2, S / 2, r, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1;
+    [S / 3, (2 * S) / 3].forEach(pos => {
+      ctx.beginPath(); ctx.moveTo(pos, 0); ctx.lineTo(pos, S); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, pos); ctx.lineTo(S, pos); ctx.stroke();
+    });
+    ctx.restore();
+  }
+
+  // Crisp circular border
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  const slider = document.getElementById('crop-zoom-range');
+  const label = document.getElementById('crop-zoom-val');
+  if (slider) slider.value = cs.zoom.toFixed(2);
+  if (label) label.textContent = `${cs.zoom.toFixed(1)}×`;
+}
+
+function setCropZoom(val) {
+  if (!cropperState) return;
+  cropperState.zoom = Math.max(1, Math.min(3.5, Number(val) || 1));
+  drawCropperCanvas();
+}
+function stepCropZoom(delta) {
+  if (!cropperState) return;
+  setCropZoom(Math.round((cropperState.zoom + delta) * 20) / 20);
+}
+function rotateCropImage() {
+  if (!cropperState) return;
+  cropperState.rotation = (cropperState.rotation + 90) % 360;
+  drawCropperCanvas();
+}
+function resetCropImage() {
+  if (!cropperState) return;
+  cropperState.zoom = 1;
+  cropperState.offsetX = 0;
+  cropperState.offsetY = 0;
+  cropperState.rotation = 0;
+  drawCropperCanvas();
+}
+
+function bindCropperInteractions() {
+  const stage = document.getElementById('crop-stage');
+  if (!stage || !cropperState) return;
+  const pointers = new Map();
+  let dragStart = null;
+  let pinchStart = null;
+
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+  stage.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    stage.setPointerCapture?.(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    cropperState.activeGesture = true;
+    if (pointers.size === 1) {
+      dragStart = { x: e.clientX, y: e.clientY, ox: cropperState.offsetX, oy: cropperState.offsetY };
+      pinchStart = null;
+    } else if (pointers.size === 2) {
+      const [p1, p2] = [...pointers.values()];
+      pinchStart = { dist: Math.max(10, dist(p1, p2)), zoom: cropperState.zoom, mid: mid(p1, p2), ox: cropperState.offsetX, oy: cropperState.offsetY };
+      dragStart = null;
+    }
+    drawCropperCanvas();
+  });
+
+  stage.addEventListener('pointermove', e => {
+    if (!pointers.has(e.pointerId)) return;
+    e.preventDefault();
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1 && dragStart) {
+      cropperState.offsetX = dragStart.ox + (e.clientX - dragStart.x);
+      cropperState.offsetY = dragStart.oy + (e.clientY - dragStart.y);
+      drawCropperCanvas();
+    } else if (pointers.size >= 2 && pinchStart) {
+      const [p1, p2] = [...pointers.values()];
+      const curDist = dist(p1, p2);
+      const curMid = mid(p1, p2);
+      const ratio = curDist / pinchStart.dist;
+      cropperState.zoom = Math.max(1, Math.min(3.5, pinchStart.zoom * ratio));
+      cropperState.offsetX = pinchStart.ox + (curMid.x - pinchStart.mid.x);
+      cropperState.offsetY = pinchStart.oy + (curMid.y - pinchStart.mid.y);
+      drawCropperCanvas();
+    }
+  });
+
+  const endPointer = e => {
+    pointers.delete(e.pointerId);
+    if (pointers.size === 1) {
+      const [rem] = [...pointers.values()];
+      dragStart = { x: rem.x, y: rem.y, ox: cropperState.offsetX, oy: cropperState.offsetY };
+      pinchStart = null;
+    } else {
+      dragStart = null;
+      pinchStart = null;
+      if (cropperState) cropperState.activeGesture = false;
+    }
+    drawCropperCanvas();
+  };
+  stage.addEventListener('pointerup', endPointer);
+  stage.addEventListener('pointercancel', endPointer);
+
+  stage.addEventListener('wheel', e => {
+    e.preventDefault();
+    const step = e.deltaY < 0 ? 0.14 : -0.14;
+    setCropZoom(cropperState.zoom + step);
+  }, { passive: false });
+}
+
+function openPhotoCropperModal(pid, img) {
+  cropperState = {
+    playerId: pid,
+    img,
+    stageSize: 264,
+    zoom: 1,
+    offsetX: 0,
+    offsetY: 0,
+    rotation: 0,
+    activeGesture: false
+  };
+  openModal(`
+    <div class="row between">
+      <div>
+        <h2>Encuadrar foto</h2>
+        <div class="text-xs muted">Arrastra para centrar · pellizca o desliza para zoom</div>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" onclick="cancelPhotoCrop('${pid}')">✕</button>
+    </div>
+
+    <div class="crop-wrap">
+      <div id="crop-stage" class="crop-stage">
+        <canvas id="crop-canvas"></canvas>
+      </div>
+
+      <div class="crop-controls">
+        <div class="crop-zoom-row">
+          <button type="button" class="stepper-btn" onclick="stepCropZoom(-0.2)" aria-label="Alejar">−</button>
+          <input id="crop-zoom-range" class="crop-range" type="range" min="1" max="3.5" step="0.05" value="1" oninput="setCropZoom(this.value)" aria-label="Zoom de foto" />
+          <button type="button" class="stepper-btn" onclick="stepCropZoom(0.2)" aria-label="Acercar">+</button>
+          <span id="crop-zoom-val" class="crop-zoom-val tabular-nums">1.0×</span>
+        </div>
+
+        <div class="crop-tools-row">
+          <button type="button" class="btn btn-outline btn-sm" onclick="rotateCropImage()">↻ Girar 90°</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="resetCropImage()">↺ Centrar</button>
+        </div>
+      </div>
+
+      <div class="row" style="width:100%">
+        <button type="button" class="btn btn-outline flex-1" onclick="cancelPhotoCrop('${pid}')">Cancelar</button>
+        <button type="button" class="btn btn-primary flex-1" onclick="confirmPhotoCrop()">Guardar foto</button>
+      </div>
+    </div>
+  `, true);
+
+  bindCropperInteractions();
+  drawCropperCanvas();
+}
+
+function cancelPhotoCrop(pid) {
+  cropperState = null;
+  openPlayerModal(pid, true);
+}
+
+function renderCroppedPhotoDataURL(cs, outSize = 320) {
+  const { baseScale } = clampCropOffsets(cs);
+  const ratio = outSize / cs.stageSize;
+  const cv = document.createElement('canvas');
+  cv.width = outSize;
+  cv.height = outSize;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#0b1220';
+  ctx.fillRect(0, 0, outSize, outSize);
+  ctx.translate(outSize / 2 + cs.offsetX * ratio, outSize / 2 + cs.offsetY * ratio);
+  ctx.rotate((cs.rotation * Math.PI) / 180);
+  const scale = baseScale * cs.zoom * ratio;
+  ctx.drawImage(cs.img, (-cs.img.width * scale) / 2, (-cs.img.height * scale) / 2, cs.img.width * scale, cs.img.height * scale);
+  return cv.toDataURL('image/jpeg', 0.86);
+}
+
+async function confirmPhotoCrop() {
+  const cs = cropperState;
+  if (!cs) return;
+  const pid = cs.playerId;
+  const p = getPlayer(pid);
+  if (!p) return;
+  try {
+    const dataUrl = renderCroppedPhotoDataURL(cs, 320);
+    p.photo = dataUrl;
+    if (window.PadelCloud?.isEnabled()) {
+      await window.PadelCloud.updateProfile(pid, p);
+      await refreshCloudState();
+    } else {
+      saveState();
+    }
+    cropperState = null;
+    showToast('Foto de perfil guardada.', 'success');
+    openPlayerModal(pid, true);
+    renderAll();
+  } catch (err) {
+    showToast(err.message || 'Error guardando la foto.', 'error');
+  }
+}
+
 async function removePlayerPhoto(pid) {
   const p = getPlayer(pid); if (!p) return;
   p.photo = null;
@@ -1653,15 +1945,18 @@ function confirmResetDemo() { openModal(`<h2>Restaurar datos demo</h2><p class="
     document.addEventListener(ev, prevent, { passive: false, capture: true });
   });
   window.addEventListener('touchstart', e => {
+    if (e.target?.closest?.('#crop-stage')) return;
     if (e.touches && e.touches.length > 1) e.preventDefault();
   }, { passive: false, capture: true });
   window.addEventListener('touchmove', e => {
+    if (e.target?.closest?.('#crop-stage')) return;
     if ((e.touches && e.touches.length > 1) || (typeof e.scale === 'number' && e.scale !== 1)) {
       e.preventDefault();
     }
   }, { passive: false, capture: true });
   let lastTouchEnd = 0;
   window.addEventListener('touchend', e => {
+    if (e.target?.closest?.('#crop-stage')) return;
     const now = Date.now();
     if (now - lastTouchEnd <= 320 && !e.target?.closest?.('button, input, select, textarea, a, label')) {
       e.preventDefault();
@@ -1672,6 +1967,7 @@ function confirmResetDemo() { openModal(`<h2>Restaurar datos demo</h2><p class="
     if (!e.target?.closest?.('input, textarea')) e.preventDefault();
   }, { passive: false, capture: true });
   window.addEventListener('wheel', e => {
+    if (e.target?.closest?.('#crop-stage')) return;
     if (e.ctrlKey || e.metaKey) e.preventDefault();
   }, { passive: false, capture: true });
   window.addEventListener('keydown', e => {

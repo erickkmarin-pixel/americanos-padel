@@ -482,3 +482,40 @@ tbody tr.clickable:hover { background: var(--secondary); }
 }
 .nt-summary.warn { border-color: var(--warning); }
 
+/* ============================================================
+   Interactive Circular Photo Cropper (Pan + Pinch + Zoom)
+   ============================================================ */
+.crop-wrap {
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+}
+.crop-stage {
+  position: relative; width: 264px; height: 264px; max-width: 100%;
+  border-radius: 18px; overflow: hidden;
+  background: #0b1220; border: 1.5px solid var(--border);
+  box-shadow: var(--shadow);
+  cursor: grab; user-select: none; -webkit-user-select: none;
+  touch-action: none !important;
+}
+.crop-stage:active { cursor: grabbing; }
+.crop-stage canvas {
+  display: block; width: 100%; height: 100%;
+  touch-action: none !important;
+}
+.crop-controls {
+  width: 100%; display: flex; flex-direction: column; gap: 10px;
+}
+.crop-zoom-row {
+  display: flex; align-items: center; gap: 10px;
+}
+.crop-range {
+  flex: 1; accent-color: var(--primary); height: 6px; cursor: pointer;
+}
+.crop-zoom-val {
+  min-width: 44px; text-align: right; font-size: 12.5px; font-weight: 700;
+  color: var(--muted-foreground);
+}
+.crop-tools-row {
+  display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
+}
+
+

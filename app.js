@@ -889,7 +889,7 @@ function renderAdminView() {
         <div class="row-wrap">
           <button class="btn btn-primary btn-sm" onclick="openShareModal()">Compartir por WhatsApp / Link</button>
           <button class="btn btn-outline btn-sm" onclick="exportBackupJSON()">Exportar respaldo (.json)</button>
-          ${adm && !window.PadelCloud?.isEnabled()?`<label class="btn btn-outline btn-sm" style="cursor:pointer">Importar (.json)<input type="file" accept=".json" onchange="importBackupJSON(event)" /></label><button class="btn btn-outline-danger btn-sm" onclick="confirmResetDemo()">Restaurar demo</button>`:''}
+          ${adm && !window.PadelCloud?.isEnabled()?`<span class="btn btn-outline btn-sm file-btn">Importar (.json)<input class="file-input-overlay" type="file" accept=".json,application/json" onchange="importBackupJSON(event)" /></span><button class="btn btn-outline-danger btn-sm" onclick="confirmResetDemo()">Restaurar demo</button>`:''}
         </div>
       </section>
     </div>
@@ -1085,7 +1085,10 @@ function openPlayerModal(pid, edit = false) {
       <div class="text-center stack" style="align-items:center;gap:8px">
         <div id="edit-avatar-preview">${renderAvatar(p,'avatar-2xl')}</div>
         <div class="row-wrap" style="justify-content:center">
-          <label class="btn btn-primary btn-sm" style="cursor:pointer">📷 ${p.photo?'Cambiar foto':'Subir foto'}<input type="file" accept="image/*" onchange="handlePhotoUpload(event,'${p.id}')"/></label>
+          <span class="btn btn-primary btn-sm file-btn">
+            📷 ${p.photo?'Cambiar foto':'Subir foto'}
+            <input id="photo-file-input" class="file-input-overlay" type="file" accept="image/*" onchange="handlePhotoUpload(event,'${p.id}')"/>
+          </span>
           ${p.photo?`<button type="button" class="btn btn-outline btn-sm" onclick="recropExistingPhoto('${p.id}')">✂️ Reencuadrar</button><button type="button" class="btn btn-outline btn-sm" onclick="removePlayerPhoto('${p.id}')">Quitar</button>`:''}
         </div>
       </div>
@@ -1119,26 +1122,46 @@ function openPlayerModal(pid, edit = false) {
 // --- INTERACTIVE CIRCULAR PHOTO CROPPER (Pan + Pinch + Zoom + Rotate) ---
 let cropperState = null;
 
+function revokeCropObjectUrl() {
+  if (cropperState?.objectUrl) {
+    try { URL.revokeObjectURL(cropperState.objectUrl); } catch {}
+    cropperState.objectUrl = null;
+  }
+}
+
 function loadImageFromSrc(src) {
   return new Promise((res, rej) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onerror = () => rej(new Error('No se pudo cargar la imagen.'));
+    if (/^https?:\/\//i.test(src)) img.crossOrigin = 'anonymous';
+    img.onerror = () => rej(new Error('No se pudo abrir esta imagen. Prueba con JPG o PNG.'));
     img.onload = () => res(img);
     img.src = src;
   });
 }
 
-function handlePhotoUpload(e, pid) {
-  const f = e.target.files?.[0];
+async function handlePhotoUpload(e, pid) {
+  const input = e.target;
+  const f = input?.files?.[0];
   if (!f) return;
+  if (input) input.value = '';
+  let objUrl = null;
+  try {
+    if (typeof URL !== 'undefined' && URL.createObjectURL) {
+      objUrl = URL.createObjectURL(f);
+      const img = await loadImageFromSrc(objUrl);
+      openPhotoCropperModal(pid, img, objUrl);
+      return;
+    }
+  } catch {
+    if (objUrl) { try { URL.revokeObjectURL(objUrl); } catch {} objUrl = null; }
+  }
   const reader = new FileReader();
   reader.onerror = () => showToast('No se pudo leer el archivo.', 'error');
   reader.onload = async ev => {
     try {
       const img = await loadImageFromSrc(ev.target.result);
-      openPhotoCropperModal(pid, img);
-    } catch (err) { showToast(err.message, 'error'); }
+      openPhotoCropperModal(pid, img, null);
+    } catch (err) { showToast(err.message || 'Error abriendo la imagen.', 'error'); }
   };
   reader.readAsDataURL(f);
 }
@@ -1148,7 +1171,7 @@ async function recropExistingPhoto(pid) {
   if (!p?.photo) return;
   try {
     const img = await loadImageFromSrc(p.photo);
-    openPhotoCropperModal(pid, img);
+    openPhotoCropperModal(pid, img, null);
   } catch (err) { showToast(err.message, 'error'); }
 }
 
@@ -1321,10 +1344,12 @@ function bindCropperInteractions() {
   }, { passive: false });
 }
 
-function openPhotoCropperModal(pid, img) {
+function openPhotoCropperModal(pid, img, objectUrl = null) {
+  revokeCropObjectUrl();
   cropperState = {
     playerId: pid,
     img,
+    objectUrl,
     stageSize: 264,
     zoom: 1,
     offsetX: 0,
@@ -1372,6 +1397,7 @@ function openPhotoCropperModal(pid, img) {
 }
 
 function cancelPhotoCrop(pid) {
+  revokeCropObjectUrl();
   cropperState = null;
   openPlayerModal(pid, true);
 }
@@ -1407,6 +1433,7 @@ async function confirmPhotoCrop() {
     } else {
       saveState();
     }
+    revokeCropObjectUrl();
     cropperState = null;
     showToast('Foto de perfil guardada.', 'success');
     openPlayerModal(pid, true);
@@ -1945,18 +1972,18 @@ function confirmResetDemo() { openModal(`<h2>Restaurar datos demo</h2><p class="
     document.addEventListener(ev, prevent, { passive: false, capture: true });
   });
   window.addEventListener('touchstart', e => {
-    if (e.target?.closest?.('#crop-stage')) return;
+    if (e.target?.type === 'file' || e.target?.closest?.('#crop-stage, .file-btn')) return;
     if (e.touches && e.touches.length > 1) e.preventDefault();
   }, { passive: false, capture: true });
   window.addEventListener('touchmove', e => {
-    if (e.target?.closest?.('#crop-stage')) return;
+    if (e.target?.type === 'file' || e.target?.closest?.('#crop-stage, .file-btn')) return;
     if ((e.touches && e.touches.length > 1) || (typeof e.scale === 'number' && e.scale !== 1)) {
       e.preventDefault();
     }
   }, { passive: false, capture: true });
   let lastTouchEnd = 0;
   window.addEventListener('touchend', e => {
-    if (e.target?.closest?.('#crop-stage')) return;
+    if (e.target?.type === 'file' || e.target?.closest?.('#crop-stage, .file-btn')) return;
     const now = Date.now();
     if (now - lastTouchEnd <= 320 && !e.target?.closest?.('button, input, select, textarea, a, label')) {
       e.preventDefault();
@@ -1964,7 +1991,8 @@ function confirmResetDemo() { openModal(`<h2>Restaurar datos demo</h2><p class="
     lastTouchEnd = now;
   }, { passive: false, capture: true });
   window.addEventListener('dblclick', e => {
-    if (!e.target?.closest?.('input, textarea')) e.preventDefault();
+    if (e.target?.type === 'file' || e.target?.closest?.('input, textarea, .file-btn')) return;
+    e.preventDefault();
   }, { passive: false, capture: true });
   window.addEventListener('wheel', e => {
     if (e.target?.closest?.('#crop-stage')) return;

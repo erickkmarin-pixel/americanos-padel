@@ -123,7 +123,7 @@ alter table public.matches enable row level security;
 alter table public.round_rests enable row level security;
 
 create or replace function public.is_admin()
-returns boolean language sql security definer stable as $$
+returns boolean language sql security definer stable set search_path = public as $$
   select exists (
     select 1 from public.profiles
     where user_id = auth.uid() and role = 'admin'
@@ -131,7 +131,7 @@ returns boolean language sql security definer stable as $$
 $$;
 
 create or replace function public.is_registered_player()
-returns boolean language sql security definer stable as $$
+returns boolean language sql security definer stable set search_path = public as $$
   select exists (
     select 1 from public.profiles
     where user_id = auth.uid()

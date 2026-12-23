@@ -5,6 +5,6 @@
 // porque todas las reglas están protegidas por RLS en PostgreSQL).
 // ============================================================
 window.PADELCLUB_SUPABASE_CONFIG = {
-  url: '',
-  anonKey: ''
+  url: 'https://cgoeeadxefkaeyekmwav.supabase.co',
+  anonKey: 'sb_publishable_Sl7k3woTg9N7PqGigmGnwQ_Ciq83YCE'
 };

@@ -33,7 +33,8 @@ let ui = {
   standingsSort: 'points',
   playerSearch: '',
   timer: { seconds: 720, preset: 720, running: false, intervalId: null },
-  auth: { role: 'viewer', playerId: null }
+  auth: { role: 'viewer', playerId: null },
+  photoUploadPlayerId: null
 };
 
 // ============================================================
@@ -889,7 +890,7 @@ function renderAdminView() {
         <div class="row-wrap">
           <button class="btn btn-primary btn-sm" onclick="openShareModal()">Compartir por WhatsApp / Link</button>
           <button class="btn btn-outline btn-sm" onclick="exportBackupJSON()">Exportar respaldo (.json)</button>
-          ${adm && !window.PadelCloud?.isEnabled()?`<span class="btn btn-outline btn-sm file-btn">Importar (.json)<input class="file-input-overlay" type="file" accept=".json,application/json" onchange="importBackupJSON(event)" /></span><button class="btn btn-outline-danger btn-sm" onclick="confirmResetDemo()">Restaurar demo</button>`:''}
+          ${adm && !window.PadelCloud?.isEnabled()?`<label for="global-json-input" class="btn btn-outline btn-sm" style="cursor:pointer" onclick="ensureGlobalFileInputs()">Importar (.json)</label><button class="btn btn-outline-danger btn-sm" onclick="confirmResetDemo()">Restaurar demo</button>`:''}
         </div>
       </section>
     </div>
@@ -902,7 +903,7 @@ function renderAdminView() {
 function openModal(html, sm = false) {
   const root = document.getElementById('modal-root');
   root.classList.remove('hidden');
-  root.innerHTML = `<div class="modal-backdrop" onclick="closeModal()"><div class="modal-panel ${sm?'modal-sm':''} animate-in stack" onclick="event.stopPropagation()">${html}</div></div>`;
+  root.innerHTML = `<div class="modal-backdrop" onclick="if(event.target===this)closeModal()"><div class="modal-panel ${sm?'modal-sm':''} animate-in stack">${html}</div></div>`;
 }
 function closeModal() { const r = document.getElementById('modal-root'); r.classList.add('hidden'); r.innerHTML = ''; }
 
@@ -1080,15 +1081,16 @@ function openPlayerModal(pid, edit = false) {
   const st = byId.get(pid) || { elo:1000, titles:0, winRate:0, pointsFor:0, recentForm:[], tournamentHistory:[], bestPartner:null, toughestRival:null };
   const editable = canEditProfile(pid);
   if (edit && editable) {
+    ensureGlobalFileInputs();
+    ui.photoUploadPlayerId = p.id;
     openModal(`
-      <div class="row between"><h2>Editar perfil</h2><button class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
+      <div class="row between"><h2>Editar perfil</h2><button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
       <div class="text-center stack" style="align-items:center;gap:8px">
-        <div id="edit-avatar-preview">${renderAvatar(p,'avatar-2xl')}</div>
+        <label for="global-photo-input" id="edit-avatar-preview" style="cursor:pointer;display:inline-flex" onclick="preparePhotoPicker('${p.id}')" title="Toca para subir o cambiar foto">${renderAvatar(p,'avatar-2xl')}</label>
         <div class="row-wrap" style="justify-content:center">
-          <span class="btn btn-primary btn-sm file-btn">
+          <label for="global-photo-input" class="btn btn-primary btn-sm" style="cursor:pointer" onclick="preparePhotoPicker('${p.id}')">
             📷 ${p.photo?'Cambiar foto':'Subir foto'}
-            <input id="photo-file-input" class="file-input-overlay" type="file" accept="image/*" onchange="handlePhotoUpload(event,'${p.id}')"/>
-          </span>
+          </label>
           ${p.photo?`<button type="button" class="btn btn-outline btn-sm" onclick="recropExistingPhoto('${p.id}')">✂️ Reencuadrar</button><button type="button" class="btn btn-outline btn-sm" onclick="removePlayerPhoto('${p.id}')">Quitar</button>`:''}
         </div>
       </div>
@@ -1122,6 +1124,45 @@ function openPlayerModal(pid, edit = false) {
 // --- INTERACTIVE CIRCULAR PHOTO CROPPER (Pan + Pinch + Zoom + Rotate) ---
 let cropperState = null;
 
+function ensureGlobalFileInputs() {
+  if (typeof document === 'undefined' || !document.body) return {};
+  let photoInput = document.getElementById('global-photo-input');
+  if (!photoInput && document.createElement) {
+    photoInput = document.createElement('input');
+    photoInput.id = 'global-photo-input';
+    photoInput.type = 'file';
+    photoInput.accept = 'image/*';
+    photoInput.className = 'sr-file-input';
+    document.body.appendChild?.(photoInput);
+  }
+  if (photoInput && !photoInput._boundChange) {
+    photoInput.addEventListener?.('change', e => {
+      const pid = ui.photoUploadPlayerId || (isPlayerLogged() ? ui.auth.playerId : null);
+      if (pid) handlePhotoUpload(e, pid);
+    });
+    photoInput._boundChange = true;
+  }
+  let jsonInput = document.getElementById('global-json-input');
+  if (!jsonInput && document.createElement) {
+    jsonInput = document.createElement('input');
+    jsonInput.id = 'global-json-input';
+    jsonInput.type = 'file';
+    jsonInput.accept = '.json,application/json';
+    jsonInput.className = 'sr-file-input';
+    document.body.appendChild?.(jsonInput);
+  }
+  if (jsonInput && !jsonInput._boundChange) {
+    jsonInput.addEventListener?.('change', e => importBackupJSON(e));
+    jsonInput._boundChange = true;
+  }
+  return { photoInput, jsonInput };
+}
+
+function preparePhotoPicker(pid) {
+  ui.photoUploadPlayerId = pid;
+  ensureGlobalFileInputs();
+}
+
 function revokeCropObjectUrl() {
   if (cropperState?.objectUrl) {
     try { URL.revokeObjectURL(cropperState.objectUrl); } catch {}
@@ -1139,17 +1180,43 @@ function loadImageFromSrc(src) {
   });
 }
 
+function normalizeImageForCropper(img, maxDim = 1600) {
+  const w = img.naturalWidth || img.width || 0;
+  const h = img.naturalHeight || img.height || 0;
+  if (!w || !h || Math.max(w, h) <= maxDim || typeof document === 'undefined' || !document.createElement) {
+    return img;
+  }
+  try {
+    const scale = maxDim / Math.max(w, h);
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(w * scale));
+    cv.height = Math.max(1, Math.round(h * scale));
+    const ctx = cv.getContext?.('2d');
+    if (!ctx) return img;
+    ctx.drawImage(img, 0, 0, cv.width, cv.height);
+    return cv;
+  } catch {
+    return img;
+  }
+}
+
 async function handlePhotoUpload(e, pid) {
-  const input = e.target;
+  const targetPid = pid || ui.photoUploadPlayerId;
+  const input = e?.target;
   const f = input?.files?.[0];
-  if (!f) return;
-  if (input) input.value = '';
+  if (!f || !targetPid) return;
+  if (input) { try { input.value = ''; } catch {} }
   let objUrl = null;
   try {
     if (typeof URL !== 'undefined' && URL.createObjectURL) {
       objUrl = URL.createObjectURL(f);
-      const img = await loadImageFromSrc(objUrl);
-      openPhotoCropperModal(pid, img, objUrl);
+      const rawImg = await loadImageFromSrc(objUrl);
+      const normImg = normalizeImageForCropper(rawImg, 1600);
+      if (normImg !== rawImg) {
+        try { URL.revokeObjectURL(objUrl); } catch {}
+        objUrl = null;
+      }
+      openPhotoCropperModal(targetPid, normImg, objUrl);
       return;
     }
   } catch {
@@ -1159,8 +1226,8 @@ async function handlePhotoUpload(e, pid) {
   reader.onerror = () => showToast('No se pudo leer el archivo.', 'error');
   reader.onload = async ev => {
     try {
-      const img = await loadImageFromSrc(ev.target.result);
-      openPhotoCropperModal(pid, img, null);
+      const rawImg = await loadImageFromSrc(ev.target.result);
+      openPhotoCropperModal(targetPid, normalizeImageForCropper(rawImg, 1600), null);
     } catch (err) { showToast(err.message || 'Error abriendo la imagen.', 'error'); }
   };
   reader.readAsDataURL(f);
@@ -1953,7 +2020,9 @@ function exportBackupJSON() {
 }
 function importBackupJSON(e) {
   if (!isAdmin()) return;
-  const f = e.target.files?.[0]; if (!f) return;
+  const input = e?.target;
+  const f = input?.files?.[0]; if (!f) return;
+  if (input) { try { input.value = ''; } catch {} }
   const r = new FileReader();
   r.onload = ev => {
     try { const p = JSON.parse(ev.target.result); if (!p.players || !p.tournaments) throw 0; state = p; saveState(); renderAll(); showToast('Respaldo importado.', 'success'); }
@@ -1966,36 +2035,45 @@ function confirmResetDemo() { openModal(`<h2>Restaurar datos demo</h2><p class="
 // DISABLE ZOOM (iOS Safari, Android Chrome y escritorio — capture phase)
 (function disableZoom() {
   if (typeof window === 'undefined' || !window.addEventListener) return;
-  const prevent = e => e.preventDefault();
+  const getEl = t => (t && t.nodeType === 1 ? t : t?.parentElement || null);
+  const isInteractive = el => !!el && (el.type === 'file' || !!el.closest?.('button, input, select, textarea, a, label, [role="button"]'));
+  const preventGesture = e => {
+    if (getEl(e.target)?.closest?.('#crop-stage')) return;
+    e.preventDefault();
+  };
   ['gesturestart', 'gesturechange', 'gestureend'].forEach(ev => {
-    window.addEventListener(ev, prevent, { passive: false, capture: true });
-    document.addEventListener(ev, prevent, { passive: false, capture: true });
+    window.addEventListener(ev, preventGesture, { passive: false, capture: true });
+    document.addEventListener(ev, preventGesture, { passive: false, capture: true });
   });
   window.addEventListener('touchstart', e => {
-    if (e.target?.type === 'file' || e.target?.closest?.('#crop-stage, .file-btn')) return;
+    const el = getEl(e.target);
+    if (el?.closest?.('#crop-stage')) return;
     if (e.touches && e.touches.length > 1) e.preventDefault();
   }, { passive: false, capture: true });
   window.addEventListener('touchmove', e => {
-    if (e.target?.type === 'file' || e.target?.closest?.('#crop-stage, .file-btn')) return;
+    const el = getEl(e.target);
+    if (el?.closest?.('#crop-stage')) return;
     if ((e.touches && e.touches.length > 1) || (typeof e.scale === 'number' && e.scale !== 1)) {
       e.preventDefault();
     }
   }, { passive: false, capture: true });
   let lastTouchEnd = 0;
   window.addEventListener('touchend', e => {
-    if (e.target?.type === 'file' || e.target?.closest?.('#crop-stage, .file-btn')) return;
+    const el = getEl(e.target);
+    if (el?.closest?.('#crop-stage') || isInteractive(el)) return;
     const now = Date.now();
-    if (now - lastTouchEnd <= 320 && !e.target?.closest?.('button, input, select, textarea, a, label')) {
+    if (now - lastTouchEnd <= 320) {
       e.preventDefault();
     }
     lastTouchEnd = now;
   }, { passive: false, capture: true });
   window.addEventListener('dblclick', e => {
-    if (e.target?.type === 'file' || e.target?.closest?.('input, textarea, .file-btn')) return;
+    const el = getEl(e.target);
+    if (el?.closest?.('#crop-stage') || isInteractive(el)) return;
     e.preventDefault();
   }, { passive: false, capture: true });
   window.addEventListener('wheel', e => {
-    if (e.target?.closest?.('#crop-stage')) return;
+    if (getEl(e.target)?.closest?.('#crop-stage')) return;
     if (e.ctrlKey || e.metaKey) e.preventDefault();
   }, { passive: false, capture: true });
   window.addEventListener('keydown', e => {
@@ -2010,6 +2088,6 @@ try { applyTheme(localStorage.getItem(THEME_KEY) || (matchMedia('(prefers-color-
 state = loadState();
 const initT = state.tournaments.find(t => t.status === 'active') || state.tournaments[0];
 if (initT) { ui.selectedTournamentId = initT.id; ui.selectedRound = getDefaultRoundIndex(initT); }
+ensureGlobalFileInputs();
 renderAll();
 initCloudIfConfigured();
-

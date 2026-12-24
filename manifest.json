@@ -1,7 +1,7 @@
 {
   "name": "PádelClub · Torneos Americano y Mexicano",
   "short_name": "PádelClub",
-  "description": "Organiza torneos de pádel americano y mexicano con canchas en vivo, perfiles con foto, ranking ELO y roles de administrador.",
+  "description": "Organiza torneos de pádel americano y mexicano con canchas en vivo, perfiles con foto, ranking global y roles de administrador.",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#0b1220",

@@ -29,7 +29,7 @@ let ui = {
   selectedTournamentId: null,
   selectedRound: null,
   highlightPlayerId: null,
-  rankingSort: 'elo',
+  rankingSort: 'points',
   rankingSearch: '',
   standingsSort: 'points',
   playerSearch: '',
@@ -275,7 +275,7 @@ function computeTournamentStandings(tournament, sortBy = 'points') {
 
 function computeGlobalStats() {
   const map = new Map(state.players.map(p => [p.id, {
-    playerId: p.id, elo: 1000, tournaments: 0, titles: 0, podiums: 0, played: 0, wins: 0, draws: 0, losses: 0,
+    playerId: p.id, tournaments: 0, titles: 0, podiums: 0, played: 0, wins: 0, draws: 0, losses: 0,
     pointsFor: 0, pointsAgainst: 0, diff: 0, winRate: 0, avgPts: 0, form: [], partners: new Map(), opponents: new Map(), tournamentHistory: []
   }]));
   const pairStats = new Map();
@@ -285,16 +285,6 @@ function computeGlobalStats() {
     t.playerIds.forEach(pid => { if (map.has(pid)) map.get(pid).tournaments++; });
     t.rounds.forEach(rd => rd.matches.forEach(m => {
       if (m.status !== 'confirmed' || m.scoreA === null || m.scoreB === null) return;
-      const [a1, a2] = m.teamA, [b1, b2] = m.teamB;
-      const sA1 = map.get(a1), sA2 = map.get(a2), sB1 = map.get(b1), sB2 = map.get(b2);
-      const total = Math.max(1, m.scoreA + m.scoreB);
-      const actualA = m.scoreA > m.scoreB ? 1 : m.scoreA === m.scoreB ? 0.5 : 0;
-      const K = 20 * (1 + (Math.abs(m.scoreA - m.scoreB) / total) * 0.6);
-      if (sA1 && sA2 && sB1 && sB2) {
-        const expA = 1 / (1 + Math.pow(10, ((sB1.elo+sB2.elo)/2 - (sA1.elo+sA2.elo)/2) / 400));
-        const delta = Math.round(K * (actualA - expA));
-        sA1.elo += delta; sA2.elo += delta; sB1.elo -= delta; sB2.elo -= delta;
-      }
       const upd = (side, opp, pf, pa, ch, won, draw, loss) => {
         side.forEach((pid, idx) => {
           const st = map.get(pid); if (!st) return;
@@ -808,7 +798,7 @@ function renderCanchasView() {
             <span class="text-xs font-semibold muted">Rondas:</span>
             ${t.rounds.map(r => {
               const allDone = r.matches.every(m=>m.status==='confirmed'), anyP = r.matches.some(m=>m.status==='pending');
-              return `<button class="chip ${r.number===ui.selectedRound?'active':allDone?'done':anyP?'pending':''}" onclick="ui.inlineScore=null;ui.selectedRound=${r.number};renderAll()">R${r.number}${allDone?' ✓':anyP?' •':''}</button>`;
+              return `<button class="chip tabular-nums ${r.number===ui.selectedRound?'active':allDone?'done':anyP?'pending':''}" style="min-width:34px;justify-content:center" onclick="ui.inlineScore=null;ui.selectedRound=${r.number};renderAll()">${r.number}${allDone?' ✓':anyP?' •':''}</button>`;
             }).join('')}
           </div>
           ${dur.isLive ? `
@@ -837,7 +827,7 @@ function renderCanchasView() {
 
       <section class="grid-courts">${rd.matches.map(m => renderPadelCourtCard(m, t)).join('')}</section>
 
-      ${(rd.restIds||[]).length ? `<div class="card card-pad row-wrap text-xs"><strong class="muted">Descansan R${rd.number}:</strong>${rd.restIds.map(id=>`<span class="badge">${escapeHtml(getPlayer(id)?.name||id)}</span>`).join('')}</div>` : ''}
+      ${(rd.restIds||[]).length ? `<div class="card card-pad row-wrap text-xs"><strong class="muted">Descansan (Ronda ${rd.number}):</strong>${rd.restIds.map(id=>`<span class="badge">${escapeHtml(getPlayer(id)?.name||id)}</span>`).join('')}</div>` : ''}
 
       ${canMex ? `<div class="callout callout-primary"><div><strong>¡Ronda ${rd.number} lista!</strong><div class="text-xs muted">Empareja según ranking actual (1°+4° vs 2°+3° en Cancha 1) o cierra el torneo.</div></div><div class="row-wrap"><button class="btn btn-primary btn-sm" onclick="handleGenerateMexicano('${t.id}')">Generar Ronda ${t.rounds.length+1}</button><button class="btn btn-outline btn-sm" onclick="toggleTournamentStatus('${t.id}')">🏁 Terminar</button></div></div>` : ''}
 
@@ -951,11 +941,11 @@ function renderTorneosView() {
 function renderRankingView() {
   const { playersStats, bestPairs } = computeGlobalStats();
   const sorted = [...playersStats].sort((a,b) => {
-    if (ui.rankingSort==='points') return b.pointsFor - a.pointsFor || b.elo - a.elo;
-    if (ui.rankingSort==='titles') return b.titles - a.titles || b.elo - a.elo;
-    if (ui.rankingSort==='wins') return b.wins - a.wins || b.winRate - a.winRate;
-    if (ui.rankingSort==='winRate') return b.winRate - a.winRate || b.played - a.played;
-    return b.elo - a.elo || b.pointsFor - a.pointsFor;
+    if (ui.rankingSort==='titles') return b.titles - a.titles || b.pointsFor - a.pointsFor || b.diff - a.diff;
+    if (ui.rankingSort==='wins') return b.wins - a.wins || b.winRate - a.winRate || b.pointsFor - a.pointsFor;
+    if (ui.rankingSort==='winRate') return b.winRate - a.winRate || b.played - a.played || b.pointsFor - a.pointsFor;
+    if (ui.rankingSort==='diff') return b.diff - a.diff || b.pointsFor - a.pointsFor || b.wins - a.wins;
+    return b.pointsFor - a.pointsFor || b.diff - a.diff || b.wins - a.wins || b.winRate - a.winRate;
   });
   const filtered = sorted.filter(r => {
     const p = getPlayer(r.playerId); if (!p) return false;
@@ -966,7 +956,7 @@ function renderRankingView() {
 
   return `
     <div class="stack">
-      <div><h1>Ranking Global</h1><div class="text-sm muted">Rating ELO acumulado, títulos, efectividad y química de duplas.</div></div>
+      <div><h1>Ranking Global</h1><div class="text-sm muted">Puntos acumulados, títulos, efectividad y química de duplas.</div></div>
       ${podium.length ? `<div class="grid-podium">
         ${podium.map(r => {
           const p = getPlayer(r.playerId), pos = sorted.indexOf(r)+1;
@@ -974,7 +964,7 @@ function renderRankingView() {
             <div style="font-size:20px">${['🥇','🥈','🥉'][pos-1]}</div>
             <div style="display:flex;justify-content:center">${renderAvatar(p, pos===1?'avatar-xl':'avatar-lg', pos===1?'ring-gold':pos===2?'ring-silver':'ring-bronze')}</div>
             <div class="font-bold text-sm truncate">${escapeHtml(getShortPlayerName(p))}</div>
-            <div class="font-bold text-primary tabular-nums">${r.elo} <span class="text-xs muted">ELO</span></div>
+            <div class="font-bold text-primary tabular-nums">${r.pointsFor} <span class="text-xs muted">PTS</span></div>
             <div class="text-xs muted tabular-nums">${r.titles}🏆 · ${r.winRate}%</div>
           </div>`;
         }).join('')}
@@ -982,25 +972,25 @@ function renderRankingView() {
       <div class="row-wrap">
         <input id="ranking-search-input" class="input flex-1" style="min-width:160px" placeholder="Buscar jugador..." value="${escapeAttr(ui.rankingSearch)}" oninput="ui.rankingSearch=this.value;renderAll()" />
         <select class="select select-inline" onchange="ui.rankingSort=this.value;renderAll()">
-          <option value="elo" ${ui.rankingSort==='elo'?'selected':''}>Orden: ELO</option>
-          <option value="points" ${ui.rankingSort==='points'?'selected':''}>Puntos Totales</option>
+          <option value="points" ${ui.rankingSort==='points'?'selected':''}>Orden: Puntos Totales</option>
           <option value="titles" ${ui.rankingSort==='titles'?'selected':''}>Títulos</option>
           <option value="wins" ${ui.rankingSort==='wins'?'selected':''}>Victorias</option>
           <option value="winRate" ${ui.rankingSort==='winRate'?'selected':''}>Efectividad %</option>
+          <option value="diff" ${ui.rankingSort==='diff'?'selected':''}>Diferencia (+/-)</option>
         </select>
       </div>
       <section class="card table-wrap">
         <table>
-          <thead><tr><th>#</th><th>Jugador</th><th class="text-center">ELO</th><th class="text-center">Títulos</th><th class="text-center">PJ</th><th class="text-center">G-E-P</th><th class="text-center">Efect.</th><th class="text-center">PTS</th><th class="text-right">Racha</th></tr></thead>
+          <thead><tr><th>#</th><th>Jugador</th><th class="text-center">PTS</th><th class="text-center">DIF</th><th class="text-center">Títulos</th><th class="text-center">PJ</th><th class="text-center">G-E-P</th><th class="text-center">Efect.</th><th class="text-right">Racha</th></tr></thead>
           <tbody>${filtered.map(r => { const p = getPlayer(r.playerId), rk = sorted.indexOf(r)+1; return `<tr class="clickable" onclick="openPlayerModal('${r.playerId}')">
             <td class="font-bold tabular-nums">${rk<=3?['🥇','🥈','🥉'][rk-1]:rk}</td>
             <td><div class="row">${renderAvatar(p,'avatar-sm')}<strong>${escapeHtml(p?.name||'?')}</strong></div></td>
-            <td class="text-center font-bold text-primary tabular-nums">${r.elo}</td>
+            <td class="text-center font-bold text-primary tabular-nums">${r.pointsFor}</td>
+            <td class="text-center tabular-nums ${r.diff>0?'text-success':r.diff<0?'text-danger':'muted'}">${r.diff>0?'+':''}${r.diff}</td>
             <td class="text-center tabular-nums">${r.titles?`${r.titles}🏆`:'—'}</td>
             <td class="text-center tabular-nums">${r.played}</td>
             <td class="text-center muted tabular-nums">${r.wins}-${r.draws}-${r.losses}</td>
             <td class="text-center font-semibold tabular-nums ${r.winRate>=60?'text-success':''}">${r.winRate}%</td>
-            <td class="text-center font-semibold tabular-nums">${r.pointsFor}</td>
             <td class="text-right"><div class="row" style="justify-content:flex-end;gap:4px">${r.recentForm.map(f=>`<span class="form-pill form-${f}">${f}</span>`).join('')}</div></td>
           </tr>`; }).join('')}</tbody>
         </table>
@@ -1025,11 +1015,11 @@ function renderJugadoresView() {
       <input id="players-search-input" class="input" style="max-width:340px" placeholder="Filtrar jugadores..." value="${escapeAttr(ui.playerSearch)}" oninput="ui.playerSearch=this.value;renderAll()" />
       <div class="grid-players">
         ${list.map(p => {
-          const st = byId.get(p.id) || { elo:1000, played:0, winRate:0, titles:0 };
+          const st = byId.get(p.id) || { pointsFor:0, played:0, winRate:0, titles:0 };
           return `<div class="card player-card" onclick="openPlayerModal('${p.id}')">
             ${renderAvatar(p,'avatar-player')}
             <div class="player-card-name">${escapeHtml(p.name)}${p.isAdmin?' ★':''}</div>
-            <span class="badge text-primary tabular-nums">${st.elo} ELO</span>
+            <span class="badge text-primary tabular-nums">${st.pointsFor} pts</span>
             <div class="grid-3-mini player-card-stats">
               <div><div class="font-bold text-sm tabular-nums">${st.played}</div><div class="text-xs muted">PJ</div></div>
               <div><div class="font-bold text-sm text-success tabular-nums">${st.winRate}%</div><div class="text-xs muted">Efect.</div></div>
@@ -1376,7 +1366,7 @@ async function clearMatchScore(tId, mId) {
 function openPlayerModal(pid, edit = false) {
   const p = getPlayer(pid); if (!p) return;
   const { byId } = computeGlobalStats();
-  const st = byId.get(pid) || { elo:1000, titles:0, winRate:0, pointsFor:0, recentForm:[], tournamentHistory:[], bestPartner:null, toughestRival:null };
+  const st = byId.get(pid) || { titles:0, played:0, wins:0, winRate:0, pointsFor:0, diff:0, recentForm:[], tournamentHistory:[], bestPartner:null, toughestRival:null };
   const editable = canEditProfile(pid);
   if (edit && editable) {
     ensureGlobalFileInputs();
@@ -1404,10 +1394,10 @@ function openPlayerModal(pid, edit = false) {
   openModal(`
     <div class="row between" style="align-items:flex-start"><div class="row" style="gap:12px">${renderAvatar(p,'avatar-xl')}<div><h2>${escapeHtml(p.name)} ${p.isAdmin?'★':''}</h2>${p.bio?`<div class="text-xs muted" style="margin-top:4px">${escapeHtml(p.bio)}</div>`:''}</div></div><button class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
     <div class="grid-kpis text-center">
-      <div class="card card-pad" style="padding:10px"><div class="font-bold text-primary tabular-nums">${st.elo}</div><div class="text-xs muted">ELO</div></div>
+      <div class="card card-pad" style="padding:10px"><div class="font-bold text-primary tabular-nums">${st.pointsFor}</div><div class="text-xs muted">Puntos</div></div>
       <div class="card card-pad" style="padding:10px"><div class="font-bold tabular-nums">${st.titles}🏆</div><div class="text-xs muted">Títulos</div></div>
       <div class="card card-pad" style="padding:10px"><div class="font-bold text-success tabular-nums">${st.winRate}%</div><div class="text-xs muted">Efect.</div></div>
-      <div class="card card-pad" style="padding:10px"><div class="font-bold tabular-nums">${st.pointsFor}</div><div class="text-xs muted">Puntos</div></div>
+      <div class="card card-pad" style="padding:10px"><div class="font-bold tabular-nums">${st.wins}G/${st.played}PJ</div><div class="text-xs muted">Partidos</div></div>
     </div>
     ${st.recentForm.length?`<div class="callout text-xs"><strong>Últimos partidos</strong><div class="row" style="gap:4px">${st.recentForm.map(f=>`<span class="form-pill form-${f}">${f}</span>`).join('')}</div></div>`:''}
     ${editable?`<div class="row" style="justify-content:flex-end"><button class="btn btn-primary btn-sm" onclick="openPlayerModal('${p.id}',true)">📷 Editar perfil / foto</button></div>`:''}

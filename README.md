@@ -11,7 +11,7 @@ Aplicación web responsive diseñada para grupos de amigos que organizan torneos
   - Modo **Mexicano**: a partir de la Ronda 2, empareja automáticamente según la tabla actual (`1°+4° vs 2°+3°`).
 - **¿Dónde me toca?:** Filtra cualquier jugador y resalta su cancha, su pareja y sus rivales al instante.
 - **Perfiles con foto real:** Cada amigo puede subir su foto desde el celular (se recorta y comprime automáticamente a 240×240 px).
-- **Ranking global con ELO y mejores duplas:** Podio Top 3, historial por jugador, racha (`V`/`E`/`D`), mejor compañero, rival más duro y química de parejas.
+- **Ranking global y mejores duplas:** Podio Top 3, puntos acumulados, títulos, racha (`V`/`E`/`D`), mejor compañero, rival más duro y química de parejas.
 - **Sistema de roles sin fricción:**
   - **Espectador (solo lectura):** Cualquiera que abra el link ve las canchas y la tabla sin registrarse y sin riesgo de borrar nada.
   - **Jugador (con PIN personal):** Puede editar su propia foto/perfil, **crear nuevos torneos**, gestionar o eliminar **solo sus torneos abiertos** y enviar resultados de su propio partido. **No puede** eliminar a otros jugadores, ni reabrir ni borrar torneos ya cerrados.

@@ -2072,7 +2072,7 @@ function openCreateTournamentModal() {
     datePreset: 'today',
     date: getOffsetISODate(0),
     format: 'americano',
-    points: 24,
+    points: 16,
     customPointsMode: false,
     courts: autoCourts,
     courtNames: getDefaultCourtNames(8, lastCourtNames),
@@ -2227,11 +2227,8 @@ function renderCreateTournamentModal() {
   const isWhist = (count === 4 && activeCourts === 1) || (WHIST_STARTERS[count] && activeCourts === count / 4);
   const estMin = Math.round((d.format === 'mexicano' ? Math.max(5, d.rounds) : d.rounds) * (d.points * 0.45 + 2.5));
   const pointOptions = [
-    { v: 16, tag: 'Rápido' },
-    { v: 20, tag: 'Ágil' },
-    { v: 21, tag: 'Club' },
-    { v: 24, tag: 'Clásico' },
-    { v: 32, tag: 'Largo' }
+    { v: 12, tag: 'Rápido' },
+    { v: 16, tag: 'Clásico' }
   ];
   const isCustomPoints = !!d.customPointsMode || !pointOptions.some(o => o.v === d.points);
   const recentVenues = getRecentVenues();
@@ -2600,7 +2597,7 @@ function openEditRepeatTournament(tId, forcedName) {
     datePreset: 'today',
     format: src.format === 'mexicano' ? 'mexicano' : 'americano',
     points: pts,
-    customPointsMode: ![16, 20, 21, 24, 32].includes(pts),
+    customPointsMode: ![12, 16].includes(pts),
     courts,
     courtNames: getDefaultCourtNames(8, src.courtNames || []),
     rounds,

@@ -8,18 +8,19 @@ const WHIST_STARTERS = {
 };
 
 const COURT_THEMES = {
-  wptBlue: { name: 'Azul Pro', turf: '#1b5d99', turfAlt: '#175187', line: '#e8f1fa', wall: '#0f2d4c', glass: '#7ec4f5' },
-  emerald: { name: 'Verde Club', turf: '#146b53', turfAlt: '#115b46', line: '#e6f7f1', wall: '#0b382c', glass: '#6ee7b7' },
-  midnight: { name: 'Azul Noche', turf: '#1e3a5f', turfAlt: '#172e4c', line: '#dbeafe', wall: '#0c1b2e', glass: '#93c5fd' }
+  sunset: { name: 'Miami Sunset · Océano', turf: '#0e6496', turfAlt: '#1377b0', line: '#f0f9ff', wall: '#072842', glass: '#7dd3fc' },
+  wptBlue: { name: 'Estadio Océano', turf: '#0e6496', turfAlt: '#1377b0', line: '#f0f9ff', wall: '#072842', glass: '#7dd3fc' },
+  emerald: { name: 'Verde Club', turf: '#0f7658', turfAlt: '#138766', line: '#e6f7f1', wall: '#063729', glass: '#6ee7b7' },
+  midnight: { name: 'Índigo Noche', turf: '#1e3a5f', turfAlt: '#244775', line: '#dbeafe', wall: '#0c1b2e', glass: '#93c5fd' }
 };
 
 const AVATAR_PALETTES = [
-  ['#2563eb', '#1d4ed8'], ['#059669', '#047857'], ['#d97706', '#b45309'], ['#dc2626', '#b91c1c'],
-  ['#0891b2', '#0e7490'], ['#db2777', '#be185d'], ['#4f46e5', '#4338ca'], ['#65a30d', '#4d7c0f']
+  ['#2563eb', '#1d4ed8'], ['#059669', '#047857'], ['#ea580c', '#c2410c'], ['#e11d48', '#be123c'],
+  ['#0284c7', '#0369a1'], ['#db2777', '#9333ea'], ['#4f46e5', '#4338ca'], ['#d97706', '#b45309']
 ];
 
 const STORAGE_KEY = 'padelclub_americano_state_v1';
-const THEME_KEY = 'padelclub_theme';
+const THEME_KEY = 'padelclub_theme_v2';
 const FINISH_MAP_KEY = 'padelclub_tournament_finished_v1';
 
 let state = null;
@@ -50,7 +51,7 @@ function applyTheme(theme) {
 }
 
 function toggleTheme() {
-  const cur = document.documentElement.getAttribute('data-theme') || 'light';
+  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
   applyTheme(cur === 'dark' ? 'light' : 'dark');
 }
 
@@ -92,7 +93,7 @@ function generateSeedState() {
       clubName: 'PádelClub · Los Jueves',
       adminPin: '1234',
       scoringMode: 'approval',
-      courtTheme: 'wptBlue',
+      courtTheme: 'sunset',
       defaultCourts: courtNames
     },
     players,
@@ -433,11 +434,11 @@ function compressImageToDataURL(file, maxSize = 240) {
 // NAV & TOURNAMENT DURATION TRACKER
 // ============================================================
 const TABS = [
-  { id: 'canchas', label: 'Canchas' },
-  { id: 'torneos', label: 'Resultados' },
-  { id: 'ranking', label: 'Ranking' },
-  { id: 'jugadores', label: 'Jugadores' },
-  { id: 'admin', label: 'Admin' }
+  { id: 'canchas', icon: '🎾', label: 'Canchas' },
+  { id: 'torneos', icon: '🏆', label: 'Resultados' },
+  { id: 'ranking', icon: '📊', label: 'Ranking' },
+  { id: 'jugadores', icon: '👥', label: 'Jugadores' },
+  { id: 'admin', icon: '⚙️', label: 'Admin' }
 ];
 function navigate(tab) { ui.inlineScore = null; ui.tab = tab; renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
 function getDefaultRoundIndex(t) {
@@ -540,13 +541,14 @@ function ensureDurationTicker() {
 }
 
 function renderNav() {
-  const html = TABS.map(t => `<button class="nav-btn ${ui.tab===t.id?'active':''}" onclick="navigate('${t.id}')">${t.label}</button>`).join('');
-  document.getElementById('desktop-nav').innerHTML = html;
-  document.getElementById('mobile-nav').innerHTML = html;
+  const desktopHtml = TABS.map(t => `<button class="nav-btn ${ui.tab===t.id?'active':''}" onclick="navigate('${t.id}')"><span>${t.icon}</span><span>${t.label}</span></button>`).join('');
+  const mobileHtml = TABS.map(t => `<button class="bottom-nav-btn ${ui.tab===t.id?'active':''}" onclick="navigate('${t.id}')"><span class="bnav-icon">${t.icon}</span><span class="bnav-label">${t.label}</span></button>`).join('');
+  document.getElementById('desktop-nav').innerHTML = desktopHtml;
+  document.getElementById('mobile-nav').innerHTML = mobileHtml;
   const rb = document.getElementById('role-btn');
   if (isAdmin()) { rb.className = 'btn btn-warning-outline btn-sm'; rb.textContent = '★ Admin'; }
-  else if (isPlayerLogged()) { const p = getPlayer(ui.auth.playerId); rb.className = 'btn btn-success-outline btn-sm'; rb.textContent = getShortPlayerName(p); }
-  else { rb.className = 'btn btn-outline btn-sm'; rb.textContent = 'Entrar'; }
+  else if (isPlayerLogged()) { const p = getPlayer(ui.auth.playerId); rb.className = 'btn btn-success-outline btn-sm'; rb.textContent = '★ ' + getShortPlayerName(p); }
+  else { rb.className = 'btn btn-primary btn-sm'; rb.textContent = 'Entrar'; }
 }
 
 function renderAll() {
@@ -679,36 +681,38 @@ function renderPadelCourtCard(match, t) {
     <div class="card ${hi?'card-highlight':''}">
       <div class="card-header">
         <div class="row min-w-0">
-          <span style="width:10px;height:10px;border-radius:99px;flex-shrink:0;background:${isConf?'var(--success)':isPend?'var(--warning)':theme.turf}"></span>
+          <span style="width:10px;height:10px;border-radius:99px;flex-shrink:0;background:${isConf?'var(--success)':isPend?'var(--warning)':'var(--accent)'}"></span>
           <strong class="text-sm truncate">${escapeHtml(match.courtName)}</strong>
           ${t.status === 'active' && canManageActiveTournament(t)
             ? `<button type="button" class="court-rename-btn" title="Cambiar nombre de esta cancha" aria-label="Renombrar cancha" onclick="event.stopPropagation();openRenameCourtModal('${t.id}',${match.courtIndex})">✏️</button>`
             : ''}
         </div>
-        <span class="badge ${isConf?'badge-success':isPend?'badge-warning':'badge-muted'}">${isConf?'✓ Finalizado':isPend?'⏳ Por aprobar':'En juego'}</span>
+        <span class="badge ${isConf?'badge-success':isPend?'badge-warning':'badge-muted'}">${isConf?'✓ Finalizado':isPend?'⏳ Por aprobar':`Ronda ${rNum} · En juego`}</span>
       </div>
       <div class="court-canvas-wrap">
         <div class="court-svg-box" onclick="openInlineScore('${t.id}',${rNum},'${match.id}')">
           <svg viewBox="0 0 420 252" role="img" aria-label="${escapeAttr(match.courtName)}">
             <rect width="420" height="252" fill="${theme.wall}"/>
-            <rect x="6" y="6" width="408" height="240" rx="6" fill="${theme.turf}" stroke="${theme.glass}" stroke-width="3"/>
-            <rect x="64" y="8" width="292" height="236" fill="${theme.turfAlt}" opacity="0.45"/>
-            <rect x="12" y="12" width="396" height="228" fill="none" stroke="${theme.line}" stroke-width="2"/>
-            <line x1="74" y1="12" x2="74" y2="240" stroke="${theme.line}" stroke-width="2"/>
-            <line x1="346" y1="12" x2="346" y2="240" stroke="${theme.line}" stroke-width="2"/>
+            <rect x="6" y="6" width="408" height="240" rx="9" fill="${theme.turf}" stroke="${theme.glass}" stroke-width="3"/>
+            <rect x="65" y="8" width="72" height="236" fill="${theme.turfAlt}" opacity="0.55"/>
+            <rect x="210" y="8" width="72" height="236" fill="${theme.turfAlt}" opacity="0.55"/>
+            <rect x="13" y="13" width="394" height="226" rx="4" fill="none" stroke="${theme.line}" stroke-width="2"/>
+            <line x1="74" y1="13" x2="74" y2="239" stroke="${theme.line}" stroke-width="2"/>
+            <line x1="346" y1="13" x2="346" y2="239" stroke="${theme.line}" stroke-width="2"/>
             <line x1="74" y1="126" x2="346" y2="126" stroke="${theme.line}" stroke-width="1.8"/>
-            <line x1="210" y1="5" x2="210" y2="247" stroke="#fff" stroke-width="4"/>
-            <rect x="16" y="16" width="58" height="17" rx="4" fill="rgba(15,23,42,.68)"/>
-            <text x="45" y="28" text-anchor="middle" fill="${aWin?'#86efac':'#f1f5f9'}" font-size="11" font-weight="700">Dupla A</text>
-            <rect x="346" y="16" width="58" height="17" rx="4" fill="rgba(15,23,42,.68)"/>
-            <text x="375" y="28" text-anchor="middle" fill="${bWin?'#86efac':'#f1f5f9'}" font-size="11" font-weight="700">Dupla B</text>
+            <line x1="213" y1="5" x2="213" y2="247" stroke="rgba(0,0,0,.32)" stroke-width="5"/>
+            <line x1="210" y1="5" x2="210" y2="247" stroke="#ffffff" stroke-width="3.6" stroke-dasharray="6 3"/>
+            <rect x="17" y="17" width="60" height="18" rx="6" fill="rgba(7,14,28,.75)"/>
+            <text x="47" y="29.5" text-anchor="middle" fill="${aWin?'#86efac':'#38bdf8'}" font-size="11" font-weight="800">DUPLA A</text>
+            <rect x="343" y="17" width="60" height="18" rx="6" fill="rgba(7,14,28,.75)"/>
+            <text x="373" y="29.5" text-anchor="middle" fill="${bWin?'#86efac':'#ff6b4a'}" font-size="11" font-weight="800">DUPLA B</text>
             ${node(pA1,110,64,aWin?'#22c55e':'#38bdf8',true)}
             ${node(pA2,110,179,aWin?'#22c55e':'#38bdf8',false)}
-            ${node(pB1,310,64,bWin?'#22c55e':'#fb923c',false)}
-            ${node(pB2,310,179,bWin?'#22c55e':'#fb923c',false)}
-            <rect x="167" y="99" width="86" height="54" rx="12" fill="rgba(10,22,38,.92)" stroke="${isPend?'#f59e0b':isConf?'#22c55e':'rgba(255,255,255,.55)'}" stroke-width="2"/>
-            <text x="210" y="130" text-anchor="middle" fill="#fff" font-size="19" font-weight="800">${hasScore?`${match.scoreA} - ${match.scoreB}`:'vs'}</text>
-            <text x="210" y="145" text-anchor="middle" fill="#cbd5e1" font-size="11.5">${t.freeScore?'Libre':`a ${t.pointsPerMatch} pts`}</text>
+            ${node(pB1,310,64,bWin?'#22c55e':'#ff6b4a',false)}
+            ${node(pB2,310,179,bWin?'#22c55e':'#ff6b4a',false)}
+            <rect x="162" y="97" width="96" height="58" rx="14" fill="rgba(7,14,28,.93)" stroke="${isPend?'#f59e0b':isConf?'#22c55e':'#38bdf8'}" stroke-width="2.2"/>
+            <text x="210" y="128" text-anchor="middle" fill="#ffffff" font-size="20" font-weight="900">${hasScore?`${match.scoreA} - ${match.scoreB}`:'vs'}</text>
+            <text x="210" y="145" text-anchor="middle" fill="${isConf?'#86efac':isPend?'#fde047':'#7dd3fc'}" font-size="11.5" font-weight="700">${t.freeScore?'Libre':`a ${t.pointsPerMatch} pts`}</text>
           </svg>
           ${inlineHudHtml}
         </div>
@@ -811,63 +815,62 @@ function renderCanchasView() {
 
   return `
     <div class="stack">
-      <section class="card card-pad stack">
-        <div class="row-wrap between">
+      <section class="live-hero-card">
+        <div class="row-wrap between" style="align-items:flex-start;gap:10px">
           <div class="min-w-0">
-            <div class="row-wrap">
-              <h1>${escapeHtml(t.name)}</h1>
-              <span class="badge badge-success">● En vivo</span>
-              <span class="badge">${t.format==='mexicano'?'Mexicano':'Americano'} · ${t.pointsPerMatch} pts</span>
-              ${t.location ? `<span class="badge">📍 ${escapeHtml(t.location)}</span>` : ''}
+            <div class="row-wrap" style="gap:6px;margin-bottom:6px">
+              <span class="live-hero-pill"><span class="live-hero-pill-dot"></span>EN VIVO</span>
+              <span class="live-hero-chip">${t.format==='mexicano'?'Mexicano':'Americano'} · a ${t.pointsPerMatch} pts</span>
+              ${t.location ? `<span class="live-hero-chip">📍 ${escapeHtml(t.location)}</span>` : ''}
             </div>
-            <div class="text-xs muted" style="margin-top:4px">${t.playerIds.length} jugadores · ${t.courtsCount} ${t.courtsCount===1?'cancha':'canchas'} · ${doneM}/${totalM} confirmados (${pct}%)${creator?` · Organizó: ${escapeHtml(getShortPlayerName(creator))}`:''}</div>
-            ${dur.openedAtIso ? `
-              <div class="t-meta-grid">
-                <span class="t-meta-chip">🟢 Inicio: <strong>${formatDateTimeShort(dur.openedAtIso)}</strong></span>
-              </div>
-            ` : ''}
+            <h1>${escapeHtml(t.name)}</h1>
+            <div class="live-hero-sub">${t.playerIds.length} jugadores · ${t.courtsCount} ${t.courtsCount===1?'cancha':'canchas'} · ${doneM}/${totalM} confirmados (${pct}%)${creator?` · Organizó: ${escapeHtml(getShortPlayerName(creator))}`:''}${dur.openedAtIso?` · Inicio ${formatDateTimeShort(dur.openedAtIso)}`:''}</div>
+          </div>
+          <div class="row-wrap" style="align-items:center">
+            <div class="live-hero-timebox" title="Tiempo transcurrido desde que inició el torneo">
+              <span class="live-hero-timelabel">TIEMPO</span>
+              <span class="live-hero-timeval tabular-nums" data-live-duration="clock" data-tid="${t.id}">${dur.clockText}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-progress-track"><div class="hero-progress-bar" style="width:${pct}%"></div></div>
+
+        <div class="hero-rounds-bar">
+          <div class="chip-strip">
+            <span class="text-xs font-bold" style="color:rgba(255,255,255,0.82)">Rondas:</span>
+            ${t.rounds.map(r => {
+              const allDone = r.matches.every(m=>m.status==='confirmed'), anyP = r.matches.some(m=>m.status==='pending');
+              return `<button class="hero-round-btn tabular-nums ${r.number===ui.selectedRound?'active':allDone?'done':anyP?'pending':''}" onclick="ui.inlineScore=null;ui.selectedRound=${r.number};renderAll()">${r.number}${allDone?' ✓':anyP?' •':''}</button>`;
+            }).join('')}
           </div>
           <div class="row-wrap">
             ${activeTournaments.length > 1 ? `
-              <select class="select select-inline" onchange="selectTournament(this.value)" aria-label="Seleccionar torneo activo">
+              <select class="select select-inline hero-select" onchange="selectTournament(this.value)" aria-label="Seleccionar torneo activo">
                 ${activeTournaments.map(x=>`<option value="${x.id}" ${x.id===t.id?'selected':''}>${escapeHtml(x.name)}</option>`).join('')}
               </select>
             ` : ''}
-            ${canCreateTournament()?`<button class="btn btn-primary btn-sm" onclick="openCreateTournamentModal()">+ Nuevo torneo</button>`:''}
+            ${canCreateTournament()?`<button class="btn btn-primary btn-sm" onclick="openCreateTournamentModal()">+ Nuevo</button>`:''}
             ${canManageActiveTournament(t)
-              ? `<button class="btn ${allRoundsDone?'btn-success':'btn-outline-danger'} btn-sm" onclick="toggleTournamentStatus('${t.id}')">🏁 Terminar torneo</button>`
+              ? `<button class="btn ${allRoundsDone?'btn-success':'hero-btn-glass'} btn-sm" onclick="toggleTournamentStatus('${t.id}')">🏁 Terminar</button>`
               : ''}
           </div>
         </div>
-        <div class="progress-track"><div class="progress-bar" style="width:${pct}%"></div></div>
-        ${pendM ? `<div class="callout callout-warning text-xs"><span>⏳ Hay <strong>${pendM}</strong> marcador(es) pendiente(s) de aprobación.</span><span class="muted">${canManageActiveTournament(t)?'Revisa las canchas abajo.':'Solo el creador o Admin puede aprobar.'}</span></div>` : ''}
-        ${t.format==='americano' && allRoundsDone ? `
-          <div class="callout callout-success">
-            <div>
-              <strong>🎉 ¡Todas las rondas completadas!</strong>
-              <div class="text-xs muted">Cierra el torneo para guardar los resultados finales y pasar a la tabla · Tiempo: <strong>${dur.hasKnownEnd ? dur.shortText : dur.clockText}</strong></div>
-            </div>
-            <div class="row-wrap">
-              ${canManageActiveTournament(t) ? `<button class="btn btn-success btn-sm" onclick="toggleTournamentStatus('${t.id}')">🏁 Terminar y ver podio</button>` : ''}
-              ${canCreateTournament() ? `<button class="btn btn-primary btn-sm" onclick="openRepeatTournamentModal('${t.id}')">🔁 Jugar otro igual</button>` : ''}
-            </div>
+      </section>
+
+      ${pendM ? `<div class="callout callout-warning text-xs"><span>⏳ Hay <strong>${pendM}</strong> marcador(es) pendiente(s) de aprobación.</span><span class="muted">${canManageActiveTournament(t)?'Revisa las canchas abajo.':'Solo el creador o Admin puede aprobar.'}</span></div>` : ''}
+      ${t.format==='americano' && allRoundsDone ? `
+        <div class="callout callout-success">
+          <div>
+            <strong>🎉 ¡Todas las rondas completadas!</strong>
+            <div class="text-xs muted">Cierra el torneo para guardar los resultados finales y pasar a la tabla · Tiempo: <strong>${dur.hasKnownEnd ? dur.shortText : dur.clockText}</strong></div>
           </div>
-        ` : ''}
-        <div class="row-wrap between" style="padding-top:8px;border-top:1px solid var(--border)">
-          <div class="chip-strip">
-            <span class="text-xs font-semibold muted">Rondas:</span>
-            ${t.rounds.map(r => {
-              const allDone = r.matches.every(m=>m.status==='confirmed'), anyP = r.matches.some(m=>m.status==='pending');
-              return `<button class="chip tabular-nums ${r.number===ui.selectedRound?'active':allDone?'done':anyP?'pending':''}" style="min-width:34px;justify-content:center" onclick="ui.inlineScore=null;ui.selectedRound=${r.number};renderAll()">${r.number}${allDone?' ✓':anyP?' •':''}</button>`;
-            }).join('')}
-          </div>
-          <div class="duration-pill live" title="Tiempo transcurrido desde que inició el torneo">
-            <span class="duration-dot"></span>
-            <span class="text-xs muted">Tiempo:</span>
-            <span class="duration-clock tabular-nums" data-live-duration="clock" data-tid="${t.id}">${dur.clockText}</span>
+          <div class="row-wrap">
+            ${canManageActiveTournament(t) ? `<button class="btn btn-success btn-sm" onclick="toggleTournamentStatus('${t.id}')">🏁 Terminar y ver podio</button>` : ''}
+            ${canCreateTournament() ? `<button class="btn btn-primary btn-sm" onclick="openRepeatTournamentModal('${t.id}')">🔁 Jugar otro igual</button>` : ''}
           </div>
         </div>
-      </section>
+      ` : ''}
 
       <div class="chip-strip">
         <span class="text-xs font-semibold muted">¿Dónde me toca?</span>
@@ -3030,7 +3033,7 @@ function confirmResetDemo() { openModal(`<h2>Restaurar datos demo</h2><p class="
 })();
 
 // INIT
-try { applyTheme(localStorage.getItem(THEME_KEY) || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light')); } catch { applyTheme('light'); }
+try { applyTheme(localStorage.getItem(THEME_KEY) || 'dark'); } catch { applyTheme('dark'); }
 state = loadState();
 const initT = state.tournaments.find(t => t.status === 'active') || state.tournaments[0];
 if (initT) { ui.selectedTournamentId = initT.id; ui.selectedRound = getDefaultRoundIndex(initT); }

@@ -4,12 +4,12 @@
   "description": "Organiza torneos de pádel americano y mexicano con canchas en vivo, perfiles con foto, ranking global y roles de administrador.",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#0b1220",
-  "theme_color": "#1b5d99",
+  "background_color": "#0b0f1f",
+  "theme_color": "#ff5a36",
   "lang": "es",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%231b5d99'/%3E%3Ccircle cx='96' cy='96' r='54' fill='none' stroke='%23d9f99d' stroke-width='12'/%3E%3Cpath d='M48 76c24 10 46 32 56 56M88 46c10 24 32 46 56 56' fill='none' stroke='%23d9f99d' stroke-width='10' stroke-linecap='round'/%3E%3C/svg%3E",
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%23ff5a36'/%3E%3Ccircle cx='96' cy='96' r='54' fill='none' stroke='%23ffffff' stroke-width='12'/%3E%3Cpath d='M48 76c24 10 46 32 56 56M88 46c10 24 32 46 56 56' fill='none' stroke='%23fde047' stroke-width='10' stroke-linecap='round'/%3E%3C/svg%3E",
       "sizes": "192x192",
       "type": "image/svg+xml"
     }

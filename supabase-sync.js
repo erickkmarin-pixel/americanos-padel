@@ -181,7 +181,7 @@ window.PadelCloud = (function () {
       clubName: s?.club_name || 'PádelClub · Americano',
       adminPin: '1234',
       scoringMode: s?.scoring_mode || 'approval',
-      courtTheme: s?.court_theme || 'wptBlue',
+      courtTheme: s?.court_theme || 'sunset',
       defaultCourts: s?.default_courts || ['Cancha 1 · Central', 'Cancha 2 · Panorámica', 'Cancha 3 · Techada', 'Cancha 4 · Cristal']
     };
 

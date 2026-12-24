@@ -41,12 +41,33 @@ let ui = {
 };
 
 // ============================================================
-// THEME
+// PREMIUM SVG ICONS & THEME
 // ============================================================
+const UI_ICONS = {
+  canchas: '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><line x1="12" y1="4.5" x2="12" y2="19.5"/><line x1="7.5" y1="4.5" x2="7.5" y2="19.5"/><line x1="16.5" y1="4.5" x2="16.5" y2="19.5"/><line x1="7.5" y1="12" x2="16.5" y2="12"/>',
+  torneos: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
+  ranking: '<rect x="3" y="11" width="4.5" height="9" rx="1.2"/><rect x="9.75" y="4.5" width="4.5" height="15.5" rx="1.2"/><rect x="16.5" y="8" width="4.5" height="12" rx="1.2"/>',
+  jugadores: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  admin: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  ball: '<circle cx="12" cy="12" r="9"/><path d="M3.6 9c3.6 1.5 7 4.9 8.5 8.5"/><path d="M11.9 3.5c1.5 3.6 4.9 7 8.5 8.5"/>'
+};
+
+function renderIcon(name, size = 20, cls = 'ui-svg') {
+  const inner = UI_ICONS[name] || '';
+  return `<svg class="${cls}" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+}
+
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
   const btn = document.getElementById('theme-btn');
-  if (btn) btn.textContent = theme === 'dark' ? '☀️' : '🌙';
+  if (btn) {
+    btn.innerHTML = renderIcon(theme === 'dark' ? 'sun' : 'moon', 15, 'ui-svg');
+    btn.setAttribute('title', theme === 'dark' ? 'Cambiar a modo Día' : 'Cambiar a modo Noche LED');
+  }
   try { localStorage.setItem(THEME_KEY, theme); } catch {}
 }
 
@@ -434,11 +455,11 @@ function compressImageToDataURL(file, maxSize = 240) {
 // NAV & TOURNAMENT DURATION TRACKER
 // ============================================================
 const TABS = [
-  { id: 'canchas', icon: '🎾', label: 'Canchas' },
-  { id: 'torneos', icon: '🏆', label: 'Resultados' },
-  { id: 'ranking', icon: '📊', label: 'Ranking' },
-  { id: 'jugadores', icon: '👥', label: 'Jugadores' },
-  { id: 'admin', icon: '⚙️', label: 'Admin' }
+  { id: 'canchas', icon: 'canchas', label: 'Canchas' },
+  { id: 'torneos', icon: 'torneos', label: 'Resultados' },
+  { id: 'ranking', icon: 'ranking', label: 'Ranking' },
+  { id: 'jugadores', icon: 'jugadores', label: 'Jugadores' },
+  { id: 'admin', icon: 'admin', label: 'Admin' }
 ];
 function navigate(tab) { ui.inlineScore = null; ui.tab = tab; renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
 function getDefaultRoundIndex(t) {
@@ -541,13 +562,13 @@ function ensureDurationTicker() {
 }
 
 function renderNav() {
-  const desktopHtml = TABS.map(t => `<button class="nav-btn ${ui.tab===t.id?'active':''}" onclick="navigate('${t.id}')"><span>${t.icon}</span><span>${t.label}</span></button>`).join('');
-  const mobileHtml = TABS.map(t => `<button class="bottom-nav-btn ${ui.tab===t.id?'active':''}" onclick="navigate('${t.id}')"><span class="bnav-icon">${t.icon}</span><span class="bnav-label">${t.label}</span></button>`).join('');
+  const desktopHtml = TABS.map(t => `<button class="nav-btn ${ui.tab===t.id?'active':''}" onclick="navigate('${t.id}')"><span class="nav-icon">${renderIcon(t.icon, 16, 'ui-svg')}</span><span>${t.label}</span></button>`).join('');
+  const mobileHtml = TABS.map(t => `<button class="bottom-nav-btn ${ui.tab===t.id?'active':''}" onclick="navigate('${t.id}')"><span class="bnav-icon">${renderIcon(t.icon, 21, 'ui-svg')}</span><span class="bnav-label">${t.label}</span></button>`).join('');
   document.getElementById('desktop-nav').innerHTML = desktopHtml;
   document.getElementById('mobile-nav').innerHTML = mobileHtml;
   const rb = document.getElementById('role-btn');
-  if (isAdmin()) { rb.className = 'btn btn-warning-outline btn-sm'; rb.textContent = '★ Admin'; }
-  else if (isPlayerLogged()) { const p = getPlayer(ui.auth.playerId); rb.className = 'btn btn-success-outline btn-sm'; rb.textContent = '★ ' + getShortPlayerName(p); }
+  if (isAdmin()) { rb.className = 'btn btn-warning-outline btn-sm'; rb.innerHTML = `${renderIcon('shield', 14, 'ui-svg')}<span>Admin</span>`; }
+  else if (isPlayerLogged()) { const p = getPlayer(ui.auth.playerId); rb.className = 'btn btn-success-outline btn-sm'; rb.innerHTML = `${renderIcon('user', 14, 'ui-svg')}<span>${escapeHtml(getShortPlayerName(p))}</span>`; }
   else { rb.className = 'btn btn-primary btn-sm'; rb.textContent = 'Entrar'; }
 }
 
@@ -744,7 +765,7 @@ function renderCanchasView() {
     return `
       <div class="stack">
         <section class="live-empty-hero">
-          <div class="live-empty-icon">🎾</div>
+          <div class="live-empty-icon">${renderIcon('ball', 30, 'ui-svg')}</div>
           <div>
             <h1>${lastFinished ? 'Canchas libres · ¿Listos para otro?' : 'Empieza tu primer torneo'}</h1>
             <p class="text-sm muted" style="max-width:440px;margin-top:6px">

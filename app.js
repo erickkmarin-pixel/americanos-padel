@@ -29,7 +29,7 @@ let ui = {
   selectedTournamentId: null,
   selectedRound: null,
   highlightPlayerId: null,
-  rankingSort: 'points',
+  rankingSort: 'ptsPct',
   rankingSearch: '',
   standingsSort: 'points',
   playerSearch: '',
@@ -321,6 +321,8 @@ function computeGlobalStats() {
 
   const playersStats = [...map.values()].map(s => {
     s.diff = s.pointsFor - s.pointsAgainst;
+    const totalPts = s.pointsFor + s.pointsAgainst;
+    s.ptsPct = totalPts ? Math.round((s.pointsFor / totalPts) * 1000) / 10 : 0;
     s.winRate = s.played ? Math.round((s.wins / s.played) * 100) : 0;
     s.recentForm = s.form.slice(-5);
     let bp = null;
@@ -919,9 +921,12 @@ function renderPodiumCards(topRows, mode = 'global') {
       ${ordered.map(r => {
         const p = getPlayer(r.playerId);
         const pos = top3.indexOf(r) + 1;
+        const mainStat = mode === 'tournament'
+          ? `${r.pointsFor} <span class="text-xs muted">PTS</span>`
+          : `${(r.ptsPct || 0).toFixed(1)}% <span class="text-xs muted">PTS</span>`;
         const subText = mode === 'tournament'
           ? `${r.wins}G-${r.draws}E-${r.losses}P`
-          : `${r.titles}🏆 · ${r.winRate}%`;
+          : `${r.titles}🏆 · ${r.wins}G/${r.played}PJ`;
         return `
           <div class="card card-pad text-center stack podium-card ${pos === 1 ? 'podium-first' : ''}" onclick="openPlayerModal('${r.playerId}')">
             <div class="podium-medal-wrap">
@@ -930,7 +935,7 @@ function renderPodiumCards(topRows, mode = 'global') {
             </div>
             <div style="display:flex;justify-content:center">${renderAvatar(p, pos === 1 ? 'avatar-xl' : 'avatar-lg', pos === 1 ? 'ring-gold' : pos === 2 ? 'ring-silver' : 'ring-bronze')}</div>
             <div class="font-bold text-sm truncate">${escapeHtml(getShortPlayerName(p))}</div>
-            <div class="font-bold text-primary tabular-nums">${r.pointsFor} <span class="text-xs muted">PTS</span></div>
+            <div class="font-bold text-primary tabular-nums">${mainStat}</div>
             <div class="text-xs muted tabular-nums">${subText}</div>
           </div>
         `;
@@ -1074,13 +1079,33 @@ function renderTorneosView() {
 
 function renderRankingView() {
   const { playersStats, bestPairs } = computeGlobalStats();
-  const sorted = [...playersStats].sort((a,b) => {
-    if (ui.rankingSort==='titles') return b.titles - a.titles || b.pointsFor - a.pointsFor || b.diff - a.diff;
-    if (ui.rankingSort==='wins') return b.wins - a.wins || b.winRate - a.winRate || b.pointsFor - a.pointsFor;
-    if (ui.rankingSort==='winRate') return b.winRate - a.winRate || b.played - a.played || b.pointsFor - a.pointsFor;
-    if (ui.rankingSort==='diff') return b.diff - a.diff || b.pointsFor - a.pointsFor || b.wins - a.wins;
-    return b.pointsFor - a.pointsFor || b.diff - a.diff || b.wins - a.wins || b.winRate - a.winRate;
+  const maxPlayed = playersStats.reduce((mx, s) => Math.max(mx, s.played), 0);
+  const minMatches = maxPlayed >= 6 ? 5 : 1;
+  const isPctSort = ui.rankingSort === 'ptsPct' || ui.rankingSort === 'winRate';
+
+  const compareCore = (a, b) => {
+    if (ui.rankingSort === 'titles') return b.titles - a.titles || b.ptsPct - a.ptsPct || b.pointsFor - a.pointsFor;
+    if (ui.rankingSort === 'wins') return b.wins - a.wins || b.winRate - a.winRate || b.ptsPct - a.ptsPct;
+    if (ui.rankingSort === 'winRate') return b.winRate - a.winRate || b.ptsPct - a.ptsPct || b.played - a.played;
+    if (ui.rankingSort === 'points') return b.pointsFor - a.pointsFor || b.ptsPct - a.ptsPct || b.wins - a.wins;
+    return b.ptsPct - a.ptsPct || b.winRate - a.winRate || b.played - a.played || b.pointsFor - a.pointsFor;
+  };
+
+  const sorted = [...playersStats].sort((a, b) => {
+    if (isPctSort) {
+      const aQual = a.played >= minMatches ? 1 : 0;
+      const bQual = b.played >= minMatches ? 1 : 0;
+      if (aQual !== bQual) return bQual - aQual;
+    } else {
+      const aHas = a.played > 0 ? 1 : 0;
+      const bHas = b.played > 0 ? 1 : 0;
+      if (aHas !== bHas) return bHas - aHas;
+    }
+    return compareCore(a, b);
   });
+
+  const qualifiedForPodium = sorted.filter(r => r.played >= minMatches);
+  const podiumSource = qualifiedForPodium.length ? qualifiedForPodium : sorted.filter(r => r.played > 0);
   const filtered = sorted.filter(r => {
     const p = getPlayer(r.playerId); if (!p) return false;
     if (ui.rankingSearch && !p.name.toLowerCase().includes(ui.rankingSearch.toLowerCase())) return false;
@@ -1089,37 +1114,51 @@ function renderRankingView() {
 
   return `
     <div class="stack">
-      <div><h1>Ranking Global</h1><div class="text-sm muted">Puntos acumulados, títulos, efectividad y química de duplas.</div></div>
-      ${renderPodiumCards(sorted, 'global')}
+      <div>
+        <h1>Ranking Global</h1>
+        <div class="text-sm muted">Porcentaje de puntos ganados sobre los disputados — justo aunque faltes a un torneo.${minMatches >= 5 ? ` Mínimo ${minMatches} PJ para clasificar al podio.` : ''}</div>
+      </div>
+      ${renderPodiumCards(podiumSource, 'global')}
       <div class="row-wrap">
         <input id="ranking-search-input" class="input flex-1" style="min-width:160px" placeholder="Buscar jugador..." value="${escapeAttr(ui.rankingSearch)}" oninput="ui.rankingSearch=this.value;renderAll()" />
         <select class="select select-inline" onchange="ui.rankingSort=this.value;renderAll()">
-          <option value="points" ${ui.rankingSort==='points'?'selected':''}>Orden: Puntos Totales</option>
+          <option value="ptsPct" ${ui.rankingSort==='ptsPct'?'selected':''}>Orden: % Puntos</option>
+          <option value="winRate" ${ui.rankingSort==='winRate'?'selected':''}>Efectividad %</option>
+          <option value="points" ${ui.rankingSort==='points'?'selected':''}>Puntos Totales</option>
           <option value="titles" ${ui.rankingSort==='titles'?'selected':''}>Títulos</option>
           <option value="wins" ${ui.rankingSort==='wins'?'selected':''}>Victorias</option>
-          <option value="winRate" ${ui.rankingSort==='winRate'?'selected':''}>Efectividad %</option>
-          <option value="diff" ${ui.rankingSort==='diff'?'selected':''}>Diferencia (+/-)</option>
         </select>
       </div>
       <section class="card table-wrap">
         <table>
-          <thead><tr><th>#</th><th>Jugador</th><th class="text-center">PTS</th><th class="text-center">DIF</th><th class="text-center">Títulos</th><th class="text-center">PJ</th><th class="text-center">G-E-P</th><th class="text-center">Efect.</th><th class="text-right">Racha</th></tr></thead>
-          <tbody>${filtered.map(r => { const p = getPlayer(r.playerId), rk = sorted.indexOf(r)+1; return `<tr class="clickable" onclick="openPlayerModal('${r.playerId}')">
-            <td class="font-bold tabular-nums">${rk<=3?['🥇','🥈','🥉'][rk-1]:rk}</td>
-            <td><div class="row">${renderAvatar(p,'avatar-sm')}<strong>${escapeHtml(p?.name||'?')}</strong></div></td>
-            <td class="text-center font-bold text-primary tabular-nums">${r.pointsFor}</td>
-            <td class="text-center tabular-nums ${r.diff>0?'text-success':r.diff<0?'text-danger':'muted'}">${r.diff>0?'+':''}${r.diff}</td>
-            <td class="text-center tabular-nums">${r.titles?`${r.titles}🏆`:'—'}</td>
-            <td class="text-center tabular-nums">${r.played}</td>
-            <td class="text-center muted tabular-nums">${r.wins}-${r.draws}-${r.losses}</td>
-            <td class="text-center font-semibold tabular-nums ${r.winRate>=60?'text-success':''}">${r.winRate}%</td>
-            <td class="text-right"><div class="row" style="justify-content:flex-end;gap:4px">${r.recentForm.map(f=>`<span class="form-pill form-${f}">${f}</span>`).join('')}</div></td>
-          </tr>`; }).join('')}</tbody>
+          <thead><tr><th>#</th><th>Jugador</th><th class="text-center">% PTS</th><th class="text-center">Efect.</th><th class="text-center">Títulos</th><th class="text-center">PJ</th><th class="text-center">G-E-P</th><th class="text-center">PTS</th><th class="text-right">Racha</th></tr></thead>
+          <tbody>${filtered.map(r => {
+            const p = getPlayer(r.playerId);
+            const isUnqual = isPctSort && minMatches >= 5 && r.played < minMatches;
+            const rk = sorted.indexOf(r) + 1;
+            return `<tr class="clickable" onclick="openPlayerModal('${r.playerId}')" ${isUnqual ? 'style="opacity:0.72"' : ''}>
+              <td class="font-bold tabular-nums">${isUnqual ? '—' : (rk <= 3 ? ['🥇','🥈','🥉'][rk-1] : rk)}</td>
+              <td>
+                <div class="row">
+                  ${renderAvatar(p,'avatar-sm')}
+                  <strong>${escapeHtml(p?.name||'?')}</strong>
+                  ${isUnqual ? `<span class="badge badge-muted" style="font-size:10px;padding:1px 6px">${r.played}/${minMatches} PJ</span>` : ''}
+                </div>
+              </td>
+              <td class="text-center font-bold text-primary tabular-nums">${r.played ? `${r.ptsPct.toFixed(1)}%` : '—'}</td>
+              <td class="text-center font-semibold tabular-nums ${r.winRate>=60?'text-success':''}">${r.played ? `${r.winRate}%` : '—'}</td>
+              <td class="text-center tabular-nums">${r.titles?`${r.titles}🏆`:'—'}</td>
+              <td class="text-center tabular-nums">${r.played}</td>
+              <td class="text-center muted tabular-nums">${r.wins}-${r.draws}-${r.losses}</td>
+              <td class="text-center tabular-nums">${r.pointsFor}</td>
+              <td class="text-right"><div class="row" style="justify-content:flex-end;gap:4px">${r.recentForm.map(f=>`<span class="form-pill form-${f}">${f}</span>`).join('')}</div></td>
+            </tr>`;
+          }).join('')}</tbody>
         </table>
       </section>
       ${bestPairs.length ? `<h2>Mejores Duplas</h2><div class="grid-3">${bestPairs.slice(0,6).map(pr => {
         const p1=getPlayer(pr.p1), p2=getPlayer(pr.p2);
-        return `<div class="card card-pad row between"><div class="row min-w-0"><div class="avatar-stack">${renderAvatar(p1,'avatar-sm')}${renderAvatar(p2,'avatar-sm')}</div><div class="min-w-0"><div class="text-sm font-semibold truncate">${escapeHtml(getShortPlayerName(p1))} &amp; ${escapeHtml(getShortPlayerName(p2))}</div><div class="text-xs muted">${pr.wins}G/${pr.played}PJ · Dif ${pr.diff>=0?'+':''}${pr.diff}</div></div></div><span class="badge badge-success">${pr.winRate}%</span></div>`;
+        return `<div class="card card-pad row between"><div class="row min-w-0"><div class="avatar-stack">${renderAvatar(p1,'avatar-sm')}${renderAvatar(p2,'avatar-sm')}</div><div class="min-w-0"><div class="text-sm font-semibold truncate">${escapeHtml(getShortPlayerName(p1))} &amp; ${escapeHtml(getShortPlayerName(p2))}</div><div class="text-xs muted">${pr.wins}G/${pr.played}PJ</div></div></div><span class="badge badge-success">${pr.winRate}%</span></div>`;
       }).join('')}</div>`:''}
     </div>
   `;
@@ -1137,11 +1176,11 @@ function renderJugadoresView() {
       <input id="players-search-input" class="input" style="max-width:340px" placeholder="Filtrar jugadores..." value="${escapeAttr(ui.playerSearch)}" oninput="ui.playerSearch=this.value;renderAll()" />
       <div class="grid-players">
         ${list.map(p => {
-          const st = byId.get(p.id) || { pointsFor:0, played:0, winRate:0, titles:0 };
+          const st = byId.get(p.id) || { ptsPct:0, pointsFor:0, played:0, winRate:0, titles:0 };
           return `<div class="card player-card" onclick="openPlayerModal('${p.id}')">
             ${renderAvatar(p,'avatar-player')}
             <div class="player-card-name">${escapeHtml(p.name)}${p.isAdmin?' ★':''}</div>
-            <span class="badge text-primary tabular-nums">${st.pointsFor} pts</span>
+            <span class="badge text-primary tabular-nums">${st.played ? `${st.ptsPct.toFixed(1)}% pts` : 'Sin partidos'}</span>
             <div class="grid-3-mini player-card-stats">
               <div><div class="font-bold text-sm tabular-nums">${st.played}</div><div class="text-xs muted">PJ</div></div>
               <div><div class="font-bold text-sm text-success tabular-nums">${st.winRate}%</div><div class="text-xs muted">Efect.</div></div>
@@ -1488,7 +1527,7 @@ async function clearMatchScore(tId, mId) {
 function openPlayerModal(pid, edit = false) {
   const p = getPlayer(pid); if (!p) return;
   const { byId } = computeGlobalStats();
-  const st = byId.get(pid) || { titles:0, played:0, wins:0, winRate:0, pointsFor:0, diff:0, recentForm:[], tournamentHistory:[], bestPartner:null, toughestRival:null };
+  const st = byId.get(pid) || { ptsPct:0, titles:0, played:0, wins:0, winRate:0, pointsFor:0, diff:0, recentForm:[], tournamentHistory:[], bestPartner:null, toughestRival:null };
   const editable = canEditProfile(pid);
   if (edit && editable) {
     ensureGlobalFileInputs();
@@ -1516,7 +1555,7 @@ function openPlayerModal(pid, edit = false) {
   openModal(`
     <div class="row between" style="align-items:flex-start"><div class="row" style="gap:12px">${renderAvatar(p,'avatar-xl')}<div><h2>${escapeHtml(p.name)} ${p.isAdmin?'★':''}</h2>${p.bio?`<div class="text-xs muted" style="margin-top:4px">${escapeHtml(p.bio)}</div>`:''}</div></div><button class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
     <div class="grid-kpis text-center">
-      <div class="card card-pad" style="padding:10px"><div class="font-bold text-primary tabular-nums">${st.pointsFor}</div><div class="text-xs muted">Puntos</div></div>
+      <div class="card card-pad" style="padding:10px"><div class="font-bold text-primary tabular-nums">${st.played ? `${st.ptsPct.toFixed(1)}%` : '—'}</div><div class="text-xs muted">% Puntos</div></div>
       <div class="card card-pad" style="padding:10px"><div class="font-bold tabular-nums">${st.titles}🏆</div><div class="text-xs muted">Títulos</div></div>
       <div class="card card-pad" style="padding:10px"><div class="font-bold text-success tabular-nums">${st.winRate}%</div><div class="text-xs muted">Efect.</div></div>
       <div class="card card-pad" style="padding:10px"><div class="font-bold tabular-nums">${st.wins}G/${st.played}PJ</div><div class="text-xs muted">Partidos</div></div>

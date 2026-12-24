@@ -432,10 +432,10 @@ function compressImageToDataURL(file, maxSize = 240) {
 // ============================================================
 const TABS = [
   { id: 'canchas', label: 'Canchas' },
-  { id: 'torneos', label: 'Tabla y Torneos' },
+  { id: 'torneos', label: 'Resultados' },
   { id: 'ranking', label: 'Ranking' },
   { id: 'jugadores', label: 'Jugadores' },
-  { id: 'admin', label: 'Roles y Config' }
+  { id: 'admin', label: 'Admin' }
 ];
 function navigate(tab) { ui.inlineScore = null; ui.tab = tab; renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
 function getDefaultRoundIndex(t) {
@@ -679,6 +679,9 @@ function renderPadelCourtCard(match, t) {
         <div class="row min-w-0">
           <span style="width:10px;height:10px;border-radius:99px;flex-shrink:0;background:${isConf?'var(--success)':isPend?'var(--warning)':theme.turf}"></span>
           <strong class="text-sm truncate">${escapeHtml(match.courtName)}</strong>
+          ${t.status === 'active' && canManageActiveTournament(t)
+            ? `<button type="button" class="court-rename-btn" title="Cambiar nombre de esta cancha" aria-label="Renombrar cancha" onclick="event.stopPropagation();openRenameCourtModal('${t.id}',${match.courtIndex})">✏️</button>`
+            : ''}
         </div>
         <span class="badge ${isConf?'badge-success':isPend?'badge-warning':'badge-muted'}">${isConf?'✓ Finalizado':isPend?'⏳ Por aprobar':'En juego'}</span>
       </div>
@@ -724,8 +727,74 @@ function renderPadelCourtCard(match, t) {
 }
 
 function renderCanchasView() {
-  const t = getTournament(ui.selectedTournamentId);
-  if (!t) return `<div class="card card-pad text-center stack"><h1>Sin torneos</h1><p class="muted text-sm">Crea tu primer torneo americano para empezar.</p>${canCreateTournament()?`<div><button class="btn btn-primary" onclick="openCreateTournamentModal()">+ Crear torneo</button></div>`:`<div><button class="btn btn-primary" onclick="openAuthModal('player')">Entrar para crear torneo</button></div>`}</div>`;
+  const activeTournaments = state.tournaments.filter(x => x.status === 'active');
+
+  if (!activeTournaments.length) {
+    const lastFinished = state.tournaments.find(x => x.status === 'finished') || null;
+    const lastRows = lastFinished ? computeTournamentStandings(lastFinished, 'points') : [];
+    const lastTop3 = lastRows.filter(r => r.played > 0).slice(0, 3);
+    const lastDur = lastFinished ? getTournamentDurationInfo(lastFinished) : null;
+
+    return `
+      <div class="stack">
+        <section class="live-empty-hero">
+          <div class="live-empty-icon">🎾</div>
+          <div>
+            <h1>${lastFinished ? 'Canchas libres · ¿Listos para otro?' : 'Empieza tu primer torneo'}</h1>
+            <p class="text-sm muted" style="max-width:440px;margin-top:6px">
+              ${lastFinished
+                ? 'No hay ningún torneo en curso ahora mismo. Inicia uno nuevo desde cero o repite el último con parejas renovadas.'
+                : 'Configura jugadores, puntos por partido y nombres de canchas en segundos.'}
+            </p>
+          </div>
+          <div class="live-empty-actions">
+            ${canCreateTournament() ? `
+              <button class="btn btn-primary" onclick="openCreateTournamentModal()">🎾 Nuevo torneo</button>
+              ${lastFinished ? `<button class="btn btn-outline" onclick="openRepeatTournamentModal('${lastFinished.id}')">🔁 Repetir "${escapeHtml(lastFinished.name)}"</button>` : ''}
+            ` : `
+              <button class="btn btn-primary" onclick="openAuthModal('player')">🔑 Entrar para crear torneo</button>
+            `}
+          </div>
+        </section>
+
+        ${lastFinished ? `
+          <section class="card card-pad last-result-card">
+            <div class="row-wrap between">
+              <div class="min-w-0">
+                <div class="text-xs font-semibold muted">ÚLTIMO TORNEO CERRADO</div>
+                <h2 style="margin-top:2px">${escapeHtml(lastFinished.name)}</h2>
+                <div class="t-meta-grid">
+                  ${lastFinished.location ? `<span class="t-meta-chip">📍 ${escapeHtml(lastFinished.location)}</span>` : ''}
+                  ${lastDur?.closedAtIso ? `<span class="t-meta-chip">🏁 ${formatDateTimeShort(lastDur.closedAtIso)}</span>` : ''}
+                  ${lastDur?.hasKnownEnd ? `<span class="t-meta-chip tabular-nums">⏱️ ${lastDur.shortText}</span>` : ''}
+                </div>
+              </div>
+              <button class="btn btn-outline btn-sm" onclick="selectTournament('${lastFinished.id}');navigate('torneos')">📊 Ver resultados y tabla →</button>
+            </div>
+            ${lastTop3.length ? `
+              <div class="last-result-podium">
+                ${lastTop3.map((r, idx) => {
+                  const p = getPlayer(r.playerId);
+                  return `<span class="podium-mini-pill" onclick="openPlayerModal('${r.playerId}')" style="cursor:pointer">
+                    <span>${['🥇','🥈','🥉'][idx]}</span>
+                    ${renderAvatar(p, 'avatar-xs')}
+                    <span>${escapeHtml(getShortPlayerName(p))}</span>
+                    <strong class="text-primary tabular-nums">${r.pointsFor} pts</strong>
+                  </span>`;
+                }).join('')}
+              </div>
+            ` : ''}
+          </section>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  const t = activeTournaments.find(x => x.id === ui.selectedTournamentId) || activeTournaments[0];
+  if (ui.selectedTournamentId !== t.id) {
+    ui.selectedTournamentId = t.id;
+    ui.selectedRound = getDefaultRoundIndex(t);
+  }
   if (!ui.selectedRound || ui.selectedRound > t.rounds.length) ui.selectedRound = getDefaultRoundIndex(t);
   const rd = t.rounds.find(r => r.number === ui.selectedRound) || t.rounds[0];
   const totalM = t.rounds.reduce((a,r)=>a+r.matches.length,0);
@@ -733,7 +802,7 @@ function renderCanchasView() {
   const pendM = t.rounds.reduce((a,r)=>a+r.matches.filter(m=>m.status==='pending').length,0);
   const pct = totalM ? Math.round((doneM/totalM)*100) : 0;
   const allRoundsDone = totalM > 0 && doneM === totalM;
-  const canMex = t.format==='mexicano' && t.status==='active' && ui.selectedRound===t.rounds.length && rd.matches.every(m=>m.status==='confirmed') && canManageActiveTournament(t);
+  const canMex = t.format==='mexicano' && ui.selectedRound===t.rounds.length && rd.matches.every(m=>m.status==='confirmed') && canManageActiveTournament(t);
   const creator = getPlayer(t.createdBy);
   const dur = getTournamentDurationInfo(t);
   const mini = computeTournamentStandings(t, t.rounds.some(r=>r.restIds?.length)?'avg':'points').slice(0,8);
@@ -745,52 +814,41 @@ function renderCanchasView() {
           <div class="min-w-0">
             <div class="row-wrap">
               <h1>${escapeHtml(t.name)}</h1>
-              <span class="badge ${t.status==='active'?'badge-success':'badge-muted'}">${t.status==='active'?'● En vivo':'🔒 Cerrado'}</span>
+              <span class="badge badge-success">● En vivo</span>
               <span class="badge">${t.format==='mexicano'?'Mexicano':'Americano'} · ${t.pointsPerMatch} pts</span>
               ${t.location ? `<span class="badge">📍 ${escapeHtml(t.location)}</span>` : ''}
             </div>
-            <div class="text-xs muted" style="margin-top:4px">${t.playerIds.length} jugadores · ${t.courtsCount} canchas · ${doneM}/${totalM} confirmados (${pct}%)${creator?` · Organizó: ${escapeHtml(getShortPlayerName(creator))}`:''}</div>
-            <div class="t-meta-grid">
-              ${dur.openedAtIso ? `<span class="t-meta-chip">🟢 Inicio: <strong>${formatDateTimeShort(dur.openedAtIso)}</strong></span>` : ''}
-              ${!dur.isLive && dur.closedAtIso ? `<span class="t-meta-chip">🏁 Cierre: <strong>${formatDateTimeShort(dur.closedAtIso)}</strong></span>` : ''}
-            </div>
+            <div class="text-xs muted" style="margin-top:4px">${t.playerIds.length} jugadores · ${t.courtsCount} ${t.courtsCount===1?'cancha':'canchas'} · ${doneM}/${totalM} confirmados (${pct}%)${creator?` · Organizó: ${escapeHtml(getShortPlayerName(creator))}`:''}</div>
+            ${dur.openedAtIso ? `
+              <div class="t-meta-grid">
+                <span class="t-meta-chip">🟢 Inicio: <strong>${formatDateTimeShort(dur.openedAtIso)}</strong></span>
+              </div>
+            ` : ''}
           </div>
           <div class="row-wrap">
-            <select class="select select-inline" onchange="selectTournament(this.value)" aria-label="Seleccionar torneo">
-              ${state.tournaments.map(x=>`<option value="${x.id}" ${x.id===t.id?'selected':''}>${escapeHtml(x.name)}</option>`).join('')}
-            </select>
-            ${canCreateTournament()?`<button class="btn btn-primary btn-sm" onclick="openCreateTournamentModal()">+ Nuevo</button>`:''}
-            ${canCreateTournament() && (t.status==='finished' || allRoundsDone)
-              ? `<button class="btn btn-outline btn-sm" onclick="openRepeatTournamentModal('${t.id}')">🔁 Repetir torneo</button>`
-              : ''}
-            ${t.status==='active' && canManageActiveTournament(t)
+            ${activeTournaments.length > 1 ? `
+              <select class="select select-inline" onchange="selectTournament(this.value)" aria-label="Seleccionar torneo activo">
+                ${activeTournaments.map(x=>`<option value="${x.id}" ${x.id===t.id?'selected':''}>${escapeHtml(x.name)}</option>`).join('')}
+              </select>
+            ` : ''}
+            ${canCreateTournament()?`<button class="btn btn-primary btn-sm" onclick="openCreateTournamentModal()">+ Nuevo torneo</button>`:''}
+            ${canManageActiveTournament(t)
               ? `<button class="btn ${allRoundsDone?'btn-success':'btn-outline-danger'} btn-sm" onclick="toggleTournamentStatus('${t.id}')">🏁 Terminar torneo</button>`
-              : t.status==='finished' && canReopenTournament()
-                ? `<button class="btn btn-outline btn-sm" onclick="toggleTournamentStatus('${t.id}')">🔓 Reabrir</button>`
-                : ''}
+              : ''}
           </div>
         </div>
         <div class="progress-track"><div class="progress-bar" style="width:${pct}%"></div></div>
         ${pendM ? `<div class="callout callout-warning text-xs"><span>⏳ Hay <strong>${pendM}</strong> marcador(es) pendiente(s) de aprobación.</span><span class="muted">${canManageActiveTournament(t)?'Revisa las canchas abajo.':'Solo el creador o Admin puede aprobar.'}</span></div>` : ''}
-        ${t.status==='active' && t.format==='americano' && allRoundsDone ? `
+        ${t.format==='americano' && allRoundsDone ? `
           <div class="callout callout-success">
             <div>
-              <strong>🎉 ¡Última ronda completada!</strong>
-              <div class="text-xs muted">Duración del torneo: <strong>${dur.hasKnownEnd ? dur.shortText : dur.clockText}</strong></div>
+              <strong>🎉 ¡Todas las rondas completadas!</strong>
+              <div class="text-xs muted">Cierra el torneo para guardar los resultados finales y pasar a la tabla · Tiempo: <strong>${dur.hasKnownEnd ? dur.shortText : dur.clockText}</strong></div>
             </div>
             <div class="row-wrap">
-              ${canManageActiveTournament(t) ? `<button class="btn btn-success btn-sm" onclick="toggleTournamentStatus('${t.id}')">🏁 Terminar y cerrar</button>` : ''}
+              ${canManageActiveTournament(t) ? `<button class="btn btn-success btn-sm" onclick="toggleTournamentStatus('${t.id}')">🏁 Terminar y ver podio</button>` : ''}
               ${canCreateTournament() ? `<button class="btn btn-primary btn-sm" onclick="openRepeatTournamentModal('${t.id}')">🔁 Jugar otro igual</button>` : ''}
             </div>
-          </div>
-        ` : ''}
-        ${t.status==='finished' && canCreateTournament() ? `
-          <div class="callout callout-primary">
-            <div>
-              <strong>🏆 Torneo cerrado</strong>
-              <div class="text-xs muted">¿Quieren echar otro con los mismos jugadores y reglas?</div>
-            </div>
-            <button class="btn btn-primary btn-sm" onclick="openRepeatTournamentModal('${t.id}')">🔁 Repetir torneo</button>
           </div>
         ` : ''}
         <div class="row-wrap between" style="padding-top:8px;border-top:1px solid var(--border)">
@@ -801,19 +859,11 @@ function renderCanchasView() {
               return `<button class="chip tabular-nums ${r.number===ui.selectedRound?'active':allDone?'done':anyP?'pending':''}" style="min-width:34px;justify-content:center" onclick="ui.inlineScore=null;ui.selectedRound=${r.number};renderAll()">${r.number}${allDone?' ✓':anyP?' •':''}</button>`;
             }).join('')}
           </div>
-          ${dur.isLive ? `
-            <div class="duration-pill live" title="Tiempo transcurrido desde que inició el torneo">
-              <span class="duration-dot"></span>
-              <span class="text-xs muted">Tiempo:</span>
-              <span class="duration-clock tabular-nums" data-live-duration="clock" data-tid="${t.id}">${dur.clockText}</span>
-            </div>
-          ` : `
-            <div class="duration-pill" title="Duración total del torneo">
-              <span>⏱️</span>
-              <span class="text-xs muted">Duración:</span>
-              <span class="duration-clock tabular-nums">${dur.hasKnownEnd ? dur.shortText : 'Finalizado'}</span>
-            </div>
-          `}
+          <div class="duration-pill live" title="Tiempo transcurrido desde que inició el torneo">
+            <span class="duration-dot"></span>
+            <span class="text-xs muted">Tiempo:</span>
+            <span class="duration-clock tabular-nums" data-live-duration="clock" data-tid="${t.id}">${dur.clockText}</span>
+          </div>
         </div>
       </section>
 
@@ -834,7 +884,7 @@ function renderCanchasView() {
       <section class="card">
         <div class="card-header">
           <div><h2>Clasificación en vivo</h2><div class="text-xs muted">Se recalcula al confirmar resultados.</div></div>
-          <a href="#" onclick="event.preventDefault();navigate('torneos')" class="text-xs font-semibold">Ver tabla completa →</a>
+          <a href="#" onclick="event.preventDefault();selectTournament('${t.id}');navigate('torneos')" class="text-xs font-semibold">Ver resultados completos →</a>
         </div>
         <div class="table-wrap">
           <table>
@@ -859,27 +909,80 @@ function renderCanchasView() {
   `;
 }
 
+function renderPodiumCards(topRows, mode = 'global') {
+  const top3 = topRows.slice(0, 3);
+  if (!top3.length) return '';
+  const ordered = top3.length >= 2 ? [top3[1], top3[0], top3[2]].filter(Boolean) : [top3[0]];
+  const medals = ['🥇', '🥈', '🥉'];
+  const labels = ['1° Lugar', '2° Lugar', '3° Lugar'];
+  return `
+    <div class="grid-podium">
+      ${ordered.map(r => {
+        const p = getPlayer(r.playerId);
+        const pos = top3.indexOf(r) + 1;
+        const subText = mode === 'tournament'
+          ? `${r.wins}G-${r.draws}E-${r.losses}P · ${r.diff >= 0 ? '+' : ''}${r.diff}`
+          : `${r.titles}🏆 · ${r.winRate}%`;
+        return `
+          <div class="card card-pad text-center stack podium-card ${pos === 1 ? 'podium-first' : ''}" onclick="openPlayerModal('${r.playerId}')">
+            <div class="podium-medal-wrap">
+              <div class="podium-medal" aria-label="${labels[pos - 1]}">${medals[pos - 1]}</div>
+              <span class="podium-rank-tag podium-rank-${pos}">${labels[pos - 1]}</span>
+            </div>
+            <div style="display:flex;justify-content:center">${renderAvatar(p, pos === 1 ? 'avatar-xl' : 'avatar-lg', pos === 1 ? 'ring-gold' : pos === 2 ? 'ring-silver' : 'ring-bronze')}</div>
+            <div class="font-bold text-sm truncate">${escapeHtml(getShortPlayerName(p))}</div>
+            <div class="font-bold text-primary tabular-nums">${r.pointsFor} <span class="text-xs muted">PTS</span></div>
+            <div class="text-xs muted tabular-nums">${subText}</div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
 function renderTorneosView() {
-  const t = getTournament(ui.selectedTournamentId);
+  const t = getTournament(ui.selectedTournamentId) || state.tournaments[0] || null;
+  if (t && ui.selectedTournamentId !== t.id) ui.selectedTournamentId = t.id;
   const st = t ? computeTournamentStandings(t, ui.standingsSort) : [];
   const tDur = t ? getTournamentDurationInfo(t) : null;
+  const podiumRows = t ? computeTournamentStandings(t, 'points').filter(r => r.played > 0) : [];
+  const usedCourts = t
+    ? (t.courtNames && t.courtNames.length
+      ? t.courtNames.slice(0, t.courtsCount)
+      : [...new Set((t.rounds[0]?.matches || []).map(m => m.courtName))])
+    : [];
+
   return `
     <div class="stack">
       <div class="row-wrap between">
-        <div><h1>Tabla y Torneos</h1><div class="text-sm muted">Clasificación completa e historial de torneos.</div></div>
-        ${canCreateTournament()?`<button class="btn btn-primary" onclick="openCreateTournamentModal()">+ Nuevo torneo</button>`:`<button class="btn btn-outline btn-sm" onclick="openAuthModal('player')">Entrar para crear torneo</button>`}
+        <div>
+          <h1>Resultados y Tablas</h1>
+          <div class="text-sm muted">Podios finales, clasificaciones completas e historial de torneos.</div>
+        </div>
+        ${!state.tournaments.length ? `<button class="btn btn-primary btn-sm" onclick="navigate('canchas')">🎾 Ir a Canchas</button>` : ''}
       </div>
-      ${t ? `
+
+      ${!t ? `
+        <section class="card card-pad text-center stack" style="padding:28px 18px">
+          <div style="font-size:32px">📊</div>
+          <h2>Aún no hay resultados</h2>
+          <p class="text-sm muted">Crea y juega tu primer torneo desde la pestaña <strong>Canchas</strong> para ver aquí el podio y las tablas finales.</p>
+          <div><button class="btn btn-primary btn-sm" onclick="navigate('canchas')">Ir a Canchas →</button></div>
+        </section>
+      ` : `
+        ${podiumRows.length ? renderPodiumCards(podiumRows, 'tournament') : ''}
+
         <section class="card">
           <div class="card-header">
             <div class="min-w-0">
-              <h2>${escapeHtml(t.name)} <span class="badge ${t.status==='active'?'badge-success':'badge-muted'}">${t.status==='active'?'En curso':'🔒 Cerrado'}</span></h2>
+              <h2>${escapeHtml(t.name)} <span class="badge ${t.status==='active'?'badge-success':'badge-muted'}">${t.status==='active'?'● En curso':'🏆 Finalizado'}</span></h2>
               <div class="text-xs muted">${t.format==='mexicano'?'Mexicano':'Americano'} · ${t.pointsPerMatch} pts${t.createdBy&&getPlayer(t.createdBy)?` · Organizó: ${escapeHtml(getShortPlayerName(getPlayer(t.createdBy)))}`:''} · Desempate: Puntos → Dif → PG → Promedio</div>
               <div class="t-meta-grid">
                 ${t.location ? `<span class="t-meta-chip">📍 <strong>${escapeHtml(t.location)}</strong></span>` : ''}
                 ${tDur?.openedAtIso ? `<span class="t-meta-chip">🟢 Abrió: <strong>${formatDateTime(tDur.openedAtIso)}</strong></span>` : ''}
                 ${tDur && !tDur.isLive && tDur.closedAtIso ? `<span class="t-meta-chip">🏁 Cerró: <strong>${formatDateTime(tDur.closedAtIso)}</strong></span>` : ''}
                 ${tDur && (tDur.isLive || tDur.hasKnownEnd) ? `<span class="t-meta-chip tabular-nums">⏱️ Duración: <strong>${tDur.isLive ? `<span data-live-duration="clock" data-tid="${t.id}">${tDur.clockText}</span>` : tDur.shortText}</strong></span>` : ''}
+                ${usedCourts.map(cn => `<span class="t-meta-chip">🏟️ ${escapeHtml(cn)}</span>`).join('')}
               </div>
             </div>
             <div class="row-wrap">
@@ -889,11 +992,14 @@ function renderTorneosView() {
                 <option value="diff" ${ui.standingsSort==='diff'?'selected':''}>Diferencia</option>
                 <option value="wins" ${ui.standingsSort==='wins'?'selected':''}>Ganados</option>
               </select>
-              ${canCreateTournament()?`<button class="btn btn-primary btn-sm" onclick="openRepeatTournamentModal('${t.id}')">🔁 Repetir</button>`:''}
-              ${t.status==='active'&&canManageActiveTournament(t)?`<button class="btn btn-outline btn-sm" onclick="toggleTournamentStatus('${t.id}')">🏁 Terminar torneo</button>`:t.status==='finished'&&canReopenTournament()?`<button class="btn btn-outline btn-sm" onclick="toggleTournamentStatus('${t.id}')">🔓 Reabrir</button>`:''}
-              ${canDeleteTournament(t)?`<button class="btn btn-outline-danger btn-sm" onclick="confirmDeleteTournament('${t.id}')">Eliminar</button>`:t.status==='finished'?`<span class="badge badge-muted" title="Solo el Admin puede borrar torneos cerrados">🔒 Protegido</span>`:''}
+              <button type="button" class="btn btn-outline btn-sm" onclick="copyTournamentSummary('${t.id}')">📲 Copiar resultados</button>
+              ${t.status==='active' ? `<button type="button" class="btn btn-outline btn-sm" onclick="selectTournament('${t.id}');navigate('canchas')">🎾 Ver canchas</button>` : ''}
+              ${canCreateTournament()?`<button type="button" class="btn btn-primary btn-sm" onclick="openRepeatTournamentModal('${t.id}')">🔁 Repetir</button>`:''}
+              ${t.status==='active'&&canManageActiveTournament(t)?`<button type="button" class="btn btn-outline btn-sm" onclick="toggleTournamentStatus('${t.id}')">🏁 Terminar</button>`:t.status==='finished'&&canReopenTournament()?`<button type="button" class="btn btn-outline btn-sm" onclick="toggleTournamentStatus('${t.id}')">🔓 Reabrir</button>`:''}
+              ${canDeleteTournament(t)?`<button type="button" class="btn btn-outline-danger btn-sm" onclick="confirmDeleteTournament('${t.id}')">Eliminar</button>`:t.status==='finished'?`<span class="badge badge-muted" title="Solo el Admin puede borrar torneos cerrados">🔒 Protegido</span>`:''}
             </div>
           </div>
+
           <div class="table-wrap">
             <table>
               <thead><tr><th>#</th><th>Jugador</th><th class="text-center">PJ</th><th class="text-center">G</th><th class="text-center">E</th><th class="text-center">P</th><th class="text-center">GF</th><th class="text-center">GC</th><th class="text-center">DIF</th><th class="text-center">PROM</th><th class="text-right">PTS</th></tr></thead>
@@ -907,33 +1013,65 @@ function renderTorneosView() {
               </tr>`; }).join('')}</tbody>
             </table>
           </div>
-        </section>
-      ` : ''}
-      <h2>Todos los torneos (${state.tournaments.length})</h2>
-      <div class="grid-3">
-        ${state.tournaments.map(item => {
-          const rows = computeTournamentStandings(item,'points');
-          const ch = rows[0]?.played ? getPlayer(rows[0].playerId) : null;
-          const dInfo = getTournamentDurationInfo(item);
-          return `<div class="card card-pad stack" style="gap:10px;cursor:pointer;${item.id===ui.selectedTournamentId?'border-color:var(--primary)':''}" onclick="selectTournament('${item.id}')">
-            <div class="row between"><h3>${escapeHtml(item.name)}</h3><span class="badge ${item.status==='active'?'badge-success':'badge-muted'}">${item.status==='active'?'En vivo':'Final'}</span></div>
-            <div class="text-xs muted">${item.format==='mexicano'?'Mexicano':'Americano'} · ${item.pointsPerMatch} pts · ${item.playerIds.length} jug. · ${item.courtsCount} canchas</div>
-            <div class="t-meta-grid" style="margin-top:0">
-              ${item.location ? `<span class="t-meta-chip">📍 ${escapeHtml(item.location)}</span>` : ''}
-              ${dInfo.openedAtIso ? `<span class="t-meta-chip">🟢 ${formatDateTimeShort(dInfo.openedAtIso)}</span>` : ''}
-              ${!dInfo.isLive && dInfo.closedAtIso ? `<span class="t-meta-chip">🏁 ${formatDateTimeShort(dInfo.closedAtIso)}</span>` : ''}
-              ${(dInfo.isLive || dInfo.hasKnownEnd) ? `<span class="t-meta-chip tabular-nums">⏱️ ${dInfo.isLive ? `<span data-live-duration="clock" data-tid="${item.id}">${dInfo.clockText}</span>` : dInfo.shortText}</span>` : ''}
-            </div>
-            <div class="row between" style="padding-top:8px;border-top:1px solid var(--border)">
-              <span class="text-xs font-semibold truncate">${ch?`${item.status==='finished'?'🏆':'👑'} ${escapeHtml(ch.name)}`:'Sin resultados'}</span>
-              <div class="row" style="gap:8px;flex-shrink:0">
-                ${canCreateTournament()?`<button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11.5px" onclick="event.stopPropagation();openRepeatTournamentModal('${item.id}')">🔁 Repetir</button>`:''}
-                <a href="#" class="text-xs font-semibold" onclick="event.stopPropagation();event.preventDefault();selectTournament('${item.id}');navigate('canchas')">Canchas →</a>
+
+          ${t.rounds.length ? `
+            <details class="results-rounds-details">
+              <summary>
+                <span>📋 Ver marcadores por ronda (${t.rounds.length} ${t.rounds.length===1?'ronda':'rondas'})</span>
+                <span class="text-xs muted">Desplegar ▾</span>
+              </summary>
+              <div class="results-rounds-list">
+                ${t.rounds.map(rd => `
+                  <div class="round-summary-block">
+                    <div class="text-xs font-bold muted">Ronda ${rd.number}</div>
+                    ${rd.matches.map(m => {
+                      const tA = m.teamA.map(id => getShortPlayerName(getPlayer(id))).join(' + ');
+                      const tB = m.teamB.map(id => getShortPlayerName(getPlayer(id))).join(' + ');
+                      const sc = (m.scoreA !== null && m.scoreB !== null) ? `${m.scoreA} - ${m.scoreB}` : 'vs';
+                      return `<div class="round-match-line">
+                        <div class="min-w-0">
+                          <div class="text-xs muted truncate">${escapeHtml(m.courtName)}</div>
+                          <div class="truncate"><strong>${escapeHtml(tA)}</strong> <span class="muted">vs</span> <strong>${escapeHtml(tB)}</strong></div>
+                        </div>
+                        <span class="round-match-score tabular-nums">${sc}</span>
+                      </div>`;
+                    }).join('')}
+                  </div>
+                `).join('')}
               </div>
-            </div>
-          </div>`;
-        }).join('')}
-      </div>
+            </details>
+          ` : ''}
+        </section>
+
+        <h2>Historial de torneos (${state.tournaments.length})</h2>
+        <div class="grid-3">
+          ${state.tournaments.map(item => {
+            const rows = computeTournamentStandings(item,'points');
+            const ch = rows[0]?.played ? getPlayer(rows[0].playerId) : null;
+            const dInfo = getTournamentDurationInfo(item);
+            const isSel = item.id === t.id;
+            return `<div class="card card-pad stack ${isSel?'history-card-active':''}" style="gap:10px;cursor:pointer" onclick="selectTournament('${item.id}');window.scrollTo({top:0,behavior:'smooth'})">
+              <div class="row between"><h3>${escapeHtml(item.name)}</h3><span class="badge ${item.status==='active'?'badge-success':'badge-muted'}">${item.status==='active'?'● En vivo':'Final'}</span></div>
+              <div class="text-xs muted">${item.format==='mexicano'?'Mexicano':'Americano'} · ${item.pointsPerMatch} pts · ${item.playerIds.length} jug. · ${item.courtsCount} ${item.courtsCount===1?'cancha':'canchas'}</div>
+              <div class="t-meta-grid" style="margin-top:0">
+                ${item.location ? `<span class="t-meta-chip">📍 ${escapeHtml(item.location)}</span>` : ''}
+                ${dInfo.openedAtIso ? `<span class="t-meta-chip">🟢 ${formatDateTimeShort(dInfo.openedAtIso)}</span>` : ''}
+                ${!dInfo.isLive && dInfo.closedAtIso ? `<span class="t-meta-chip">🏁 ${formatDateTimeShort(dInfo.closedAtIso)}</span>` : ''}
+                ${(dInfo.isLive || dInfo.hasKnownEnd) ? `<span class="t-meta-chip tabular-nums">⏱️ ${dInfo.isLive ? `<span data-live-duration="clock" data-tid="${item.id}">${dInfo.clockText}</span>` : dInfo.shortText}</span>` : ''}
+              </div>
+              <div class="row between" style="padding-top:8px;border-top:1px solid var(--border)">
+                <span class="text-xs font-semibold truncate">${ch?`${item.status==='finished'?'🥇':'👑'} ${escapeHtml(ch.name)}`:'Sin resultados'}</span>
+                <div class="row" style="gap:8px;flex-shrink:0">
+                  ${canCreateTournament()?`<button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11.5px" onclick="event.stopPropagation();openRepeatTournamentModal('${item.id}')">🔁 Repetir</button>`:''}
+                  ${item.status==='active'
+                    ? `<a href="#" class="text-xs font-semibold" onclick="event.stopPropagation();event.preventDefault();selectTournament('${item.id}');navigate('canchas')">Canchas →</a>`
+                    : `<span class="text-xs font-semibold ${isSel?'text-primary':'muted'}">${isSel?'Viendo ✓':'Ver tabla'}</span>`}
+                </div>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+      `}
     </div>
   `;
 }
@@ -952,23 +1090,11 @@ function renderRankingView() {
     if (ui.rankingSearch && !p.name.toLowerCase().includes(ui.rankingSearch.toLowerCase())) return false;
     return true;
   });
-  const podium = [sorted[1], sorted[0], sorted[2]].filter(Boolean);
 
   return `
     <div class="stack">
       <div><h1>Ranking Global</h1><div class="text-sm muted">Puntos acumulados, títulos, efectividad y química de duplas.</div></div>
-      ${podium.length ? `<div class="grid-podium">
-        ${podium.map(r => {
-          const p = getPlayer(r.playerId), pos = sorted.indexOf(r)+1;
-          return `<div class="card card-pad text-center stack" style="gap:8px;cursor:pointer;${pos===1?'border-color:var(--warning);padding-top:22px;padding-bottom:22px':''}" onclick="openPlayerModal('${r.playerId}')">
-            <div style="font-size:20px">${['🥇','🥈','🥉'][pos-1]}</div>
-            <div style="display:flex;justify-content:center">${renderAvatar(p, pos===1?'avatar-xl':'avatar-lg', pos===1?'ring-gold':pos===2?'ring-silver':'ring-bronze')}</div>
-            <div class="font-bold text-sm truncate">${escapeHtml(getShortPlayerName(p))}</div>
-            <div class="font-bold text-primary tabular-nums">${r.pointsFor} <span class="text-xs muted">PTS</span></div>
-            <div class="text-xs muted tabular-nums">${r.titles}🏆 · ${r.winRate}%</div>
-          </div>`;
-        }).join('')}
-      </div>` : ''}
+      ${renderPodiumCards(sorted, 'global')}
       <div class="row-wrap">
         <input id="ranking-search-input" class="input flex-1" style="min-width:160px" placeholder="Buscar jugador..." value="${escapeAttr(ui.rankingSearch)}" oninput="ui.rankingSearch=this.value;renderAll()" />
         <select class="select select-inline" onchange="ui.rankingSort=this.value;renderAll()">
@@ -1876,12 +2002,35 @@ function getRecentVenues() {
   return out.slice(0, 5);
 }
 
+const COURT_QUICK_TAGS = ['Techada', 'Abierta', 'Central', 'Cristal', 'Panorámica'];
+
+function applyCourtQuickTag(currentName, idx, tag) {
+  const fallback = `Cancha ${idx + 1}`;
+  const raw = String(currentName || '').trim() || fallback;
+  const parts = raw.split('·').map(s => s.trim()).filter(Boolean);
+  const base = parts[0] || fallback;
+  const currentTag = parts[1] || '';
+  if (currentTag.toLowerCase() === tag.toLowerCase()) return base;
+  return `${base} · ${tag}`;
+}
+
+function getDefaultCourtNames(count, preferred = []) {
+  const defaults = state?.settings?.defaultCourts || [];
+  return Array.from({ length: Math.max(1, count) }, (_, i) => {
+    const p = (preferred[i] || '').trim();
+    if (p) return p;
+    const d = (defaults[i] || '').trim();
+    return d || `Cancha ${i + 1}`;
+  });
+}
+
 function openCreateTournamentModal() {
   if (!canCreateTournament()) { openAuthModal('player'); return showToast('Inicia sesión como Jugador o Admin para crear un torneo.', 'info'); }
   const allIds = state.players.map(p => p.id);
   const autoCourts = Math.max(1, Math.min(2, Math.floor(allIds.length / 4) || 1));
   const autoRounds = allIds.length >= 4 ? Math.min(11, Math.max(3, allIds.length - 1)) : 7;
   const recentVenues = getRecentVenues();
+  const lastCourtNames = state.tournaments[0]?.courtNames || [];
   ui.ntDraft = {
     name: `Americano #${state.tournaments.length + 1}`,
     location: recentVenues[0] || '',
@@ -1891,6 +2040,7 @@ function openCreateTournamentModal() {
     points: 24,
     customPointsMode: false,
     courts: autoCourts,
+    courtNames: getDefaultCourtNames(8, lastCourtNames),
     rounds: autoRounds,
     freeScore: false,
     playerIds: [...allIds]
@@ -1899,10 +2049,33 @@ function openCreateTournamentModal() {
 }
 
 function syncNTName() {
+  if (!ui.ntDraft) return;
   const el = document.getElementById('nt-name');
-  if (el && ui.ntDraft) ui.ntDraft.name = el.value;
+  if (el) ui.ntDraft.name = el.value;
   const locEl = document.getElementById('nt-location');
-  if (locEl && ui.ntDraft) ui.ntDraft.location = locEl.value;
+  if (locEl) ui.ntDraft.location = locEl.value;
+  if (!Array.isArray(ui.ntDraft.courtNames)) ui.ntDraft.courtNames = getDefaultCourtNames(8);
+  for (let i = 0; i < 8; i++) {
+    const cEl = document.getElementById(`nt-court-name-${i}`);
+    if (cEl) ui.ntDraft.courtNames[i] = cEl.value;
+  }
+}
+function setNTCourtName(idx, val) {
+  if (!ui.ntDraft) return;
+  if (!Array.isArray(ui.ntDraft.courtNames)) ui.ntDraft.courtNames = getDefaultCourtNames(8);
+  ui.ntDraft.courtNames[idx] = val;
+}
+function toggleNTCourtTag(idx, tag) {
+  if (!ui.ntDraft) return;
+  syncNTName();
+  const next = applyCourtQuickTag(ui.ntDraft.courtNames[idx], idx, tag);
+  ui.ntDraft.courtNames[idx] = next;
+  const inp = document.getElementById(`nt-court-name-${idx}`);
+  if (inp) inp.value = next;
+  document.querySelectorAll(`[data-court-tag-idx="${idx}"]`).forEach(btn => {
+    const t = btn.getAttribute('data-court-tag') || '';
+    btn.classList.toggle('selected', next.toLowerCase().includes(t.toLowerCase()));
+  });
 }
 function pickNTVenue(val) {
   if (!ui.ntDraft) return;
@@ -2164,6 +2337,30 @@ function renderCreateTournamentModal() {
         </div>
       </div>
 
+      <!-- Nombres de canchas (Personalizables + Chips rápidos) -->
+      <div class="nt-section">
+        <div class="nt-label-row">
+          <span class="nt-label">🏟️ Nombre de las canchas</span>
+          <span class="text-xs muted">Ej: Cancha 1 · Techada, Cancha 3 Abierta</span>
+        </div>
+        <div class="court-name-list">
+          ${Array.from({ length: activeCourts }, (_, i) => {
+            const curVal = (d.courtNames && d.courtNames[i]) || `Cancha ${i + 1}`;
+            return `
+              <div class="court-name-item">
+                <div class="court-name-row">
+                  <span class="court-num-pill tabular-nums">${i + 1}</span>
+                  <input id="nt-court-name-${i}" class="input" style="padding:7px 10px;font-size:13px" value="${escapeAttr(curVal)}" oninput="setNTCourtName(${i}, this.value)" placeholder="Ej: Cancha ${i + 1} · Techada" />
+                </div>
+                <div class="court-tag-row">
+                  ${COURT_QUICK_TAGS.map(tag => `<button type="button" class="court-tag-chip ${curVal.toLowerCase().includes(tag.toLowerCase())?'selected':''}" data-court-tag-idx="${i}" data-court-tag="${tag}" onclick="toggleNTCourtTag(${i}, '${tag}')">${tag}</button>`).join('')}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
       <!-- Switch Marcador Libre -->
       <button type="button" class="switch-row" onclick="toggleNTFree()">
         <div>
@@ -2229,7 +2426,10 @@ async function submitNewTournament(e) {
   const pts = Math.max(4, Math.min(99, parseInt(d.points, 10) || 24));
   const cc = Math.max(1, Math.min(d.courts, Math.floor(ids.length / 4)));
   const tr = Math.max(1, Math.min(15, d.rounds));
-  const cNames = Array.from({ length: cc }, (_, i) => state.settings.defaultCourts[i] || `Cancha ${i + 1}`);
+  const cNames = Array.from({ length: cc }, (_, i) => {
+    const custom = (d.courtNames && d.courtNames[i] || '').trim();
+    return custom || state.settings.defaultCourts[i] || `Cancha ${i + 1}`;
+  });
   const rounds = buildAmericanoSchedule(shuffle(ids), cc, format === 'mexicano' ? 1 : tr, cNames);
   const creatorId = isAdmin() ? (ui.auth.playerId || state.players.find(p => p.isAdmin)?.id || null) : ui.auth.playerId;
   const nt = {
@@ -2308,6 +2508,7 @@ function openRepeatTournamentModal(tId) {
     ? 1
     : Math.max(1, Math.min(15, (src.rounds && src.rounds.length) || src.totalRounds || Math.min(15, validPlayerIds.length - 1)));
   const formatLabel = src.format === 'mexicano' ? 'Mexicano' : 'Americano';
+  const courtLabels = Array.from({ length: courts }, (_, i) => (src.courtNames && src.courtNames[i]) || `Cancha ${i + 1}`);
 
   openModal(`
     <div class="row between">
@@ -2332,6 +2533,7 @@ function openRepeatTournamentModal(tId) {
           <span class="badge">${courts} ${courts === 1 ? 'cancha' : 'canchas'}</span>
           <span class="badge">${src.format === 'mexicano' ? 'Rondas por ranking' : `${rounds} rondas`}</span>
           ${src.location ? `<span class="badge">📍 ${escapeHtml(src.location)}</span>` : ''}
+          ${courtLabels.map(cn => `<span class="badge">🏟️ ${escapeHtml(cn)}</span>`).join('')}
         </div>
       </div>
 
@@ -2365,6 +2567,7 @@ function openEditRepeatTournament(tId, forcedName) {
     points: pts,
     customPointsMode: ![16, 20, 21, 24, 32].includes(pts),
     courts,
+    courtNames: getDefaultCourtNames(8, src.courtNames || []),
     rounds,
     freeScore: !!src.freeScore,
     playerIds: [...ids]
@@ -2500,6 +2703,8 @@ async function finishTournamentConfirmed(tId) {
   t.finishedAt = finishedAt;
   t.durationSec = durationSec;
   ui.inlineScore = null;
+  ui.selectedTournamentId = tId;
+  ui.tab = 'torneos';
   if (window.PadelCloud?.isEnabled()) {
     try {
       await window.PadelCloud.updateTournamentStatus(tId, 'finished', {
@@ -2512,6 +2717,114 @@ async function finishTournamentConfirmed(tId) {
     } catch (err) { return showToast(err.message, 'error'); }
   } else { t.status = 'finished'; saveState(); closeModal(); renderAll(); }
   showToast(`🏁 Torneo cerrado · Duración: ${formatDurationShort(durationSec)}`, 'success');
+}
+
+function openRenameCourtModal(tId, courtIndex) {
+  const t = getTournament(tId);
+  if (!t || !canManageActiveTournament(t)) return showToast('Solo el creador o el Admin pueden renombrar las canchas.', 'error');
+  const currentName = (t.courtNames && t.courtNames[courtIndex]) ||
+    t.rounds[0]?.matches?.find(m => m.courtIndex === courtIndex)?.courtName ||
+    `Cancha ${courtIndex + 1}`;
+  openModal(`
+    <div class="row between">
+      <div>
+        <h2>🏟️ Renombrar cancha</h2>
+        <div class="text-xs muted">Se actualiza en todas las rondas de ${escapeHtml(t.name)}</div>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">✕</button>
+    </div>
+    <form onsubmit="submitRenameCourt(event, '${t.id}', ${courtIndex})" class="stack" style="gap:12px">
+      <div class="nt-section">
+        <span class="nt-label">Nombre de la cancha</span>
+        <input id="rename-court-input" class="input" required value="${escapeAttr(currentName)}" placeholder="Ej: Cancha 3 · Techada" />
+        <div class="court-tag-row" style="margin-top:4px">
+          ${COURT_QUICK_TAGS.map(tag => `<button type="button" class="court-tag-chip ${currentName.toLowerCase().includes(tag.toLowerCase())?'selected':''}" data-rename-tag="${tag}" onclick="applyRenameCourtTag(${courtIndex}, '${tag}')">${tag}</button>`).join('')}
+        </div>
+      </div>
+      <div class="row" style="justify-content:flex-end;gap:8px">
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm">Guardar nombre</button>
+      </div>
+    </form>
+  `, true);
+}
+
+function applyRenameCourtTag(courtIndex, tag) {
+  const inp = document.getElementById('rename-court-input');
+  if (!inp) return;
+  const next = applyCourtQuickTag(inp.value, courtIndex, tag);
+  inp.value = next;
+  document.querySelectorAll('[data-rename-tag]').forEach(btn => {
+    const t = btn.getAttribute('data-rename-tag') || '';
+    btn.classList.toggle('selected', next.toLowerCase().includes(t.toLowerCase()));
+  });
+}
+
+async function submitRenameCourt(e, tId, courtIndex) {
+  e.preventDefault();
+  const t = getTournament(tId);
+  if (!t || !canManageActiveTournament(t)) return;
+  const inp = document.getElementById('rename-court-input');
+  const newName = (inp ? inp.value : '').trim() || `Cancha ${courtIndex + 1}`;
+  if (!Array.isArray(t.courtNames)) t.courtNames = [];
+  for (let i = 0; i < (t.courtsCount || 1); i++) {
+    if (!t.courtNames[i]) t.courtNames[i] = `Cancha ${i + 1}`;
+  }
+  t.courtNames[courtIndex] = newName;
+  t.rounds.forEach(rd => {
+    rd.matches.forEach(m => {
+      if (m.courtIndex === courtIndex) m.courtName = newName;
+    });
+  });
+  if (window.PadelCloud?.isEnabled()) {
+    try {
+      await window.PadelCloud.updateCourtName(tId, courtIndex, newName, {
+        courtNames: t.courtNames,
+        location: t.location || '',
+        finishedAt: t.finishedAt || null,
+        durationSec: typeof t.durationSec === 'number' ? t.durationSec : null
+      });
+      await refreshCloudState();
+      closeModal();
+      showToast(`Cancha actualizada a "${newName}".`, 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+    return;
+  }
+  saveState();
+  closeModal();
+  showToast(`Cancha actualizada a "${newName}".`, 'success');
+  renderAll();
+}
+
+function copyTournamentSummary(tId) {
+  const t = getTournament(tId);
+  if (!t) return;
+  const rows = computeTournamentStandings(t, 'points');
+  const dur = getTournamentDurationInfo(t);
+  const lines = [
+    `🎾 *${t.name}* (${t.format === 'mexicano' ? 'Mexicano' : 'Americano'} · a ${t.pointsPerMatch} pts)`
+  ];
+  if (t.location) lines.push(`📍 ${t.location}`);
+  if (dur.openedAtIso) lines.push(`📅 ${formatDateTime(dur.openedAtIso)}${dur.hasKnownEnd ? ` · ⏱️ ${dur.shortText}` : ''}`);
+  lines.push('');
+  const medals = ['🥇', '🥈', '🥉'];
+  rows.forEach((r, idx) => {
+    const p = getPlayer(r.playerId);
+    const pos = idx < 3 ? medals[idx] : `${idx + 1}.`;
+    const diffStr = `${r.diff >= 0 ? '+' : ''}${r.diff}`;
+    lines.push(`${pos} *${p?.name || '?'}* — ${r.pointsFor} pts (${r.wins}G-${r.draws}E-${r.losses}P | Dif ${diffStr})`);
+  });
+  const text = lines.join('\n');
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).then(
+      () => showToast('Resultados copiados para pegar en WhatsApp.', 'success'),
+      () => showToast('No se pudo copiar automáticamente.', 'error')
+    );
+  } else {
+    showToast('Resultados listos para compartir.', 'info');
+  }
 }
 function confirmDeleteTournament(tId) {
   const t = getTournament(tId);

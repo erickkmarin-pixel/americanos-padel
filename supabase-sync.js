@@ -383,6 +383,23 @@ window.PadelCloud = (function () {
     if (error) throw error;
   }
 
+  async function updateCourtName(tId, courtIndex, newName, extra = {}) {
+    const cleanCourts = Array.isArray(extra.courtNames) ? [...extra.courtNames] : [];
+    cleanCourts[courtIndex] = newName;
+    const packedCourts = packCourtNamesWithMeta(cleanCourts, {
+      location: extra.location || '',
+      finishedAt: extra.finishedAt || null,
+      durationSec: typeof extra.durationSec === 'number' ? extra.durationSec : null
+    });
+    const { error: tErr } = await client.from('tournaments').update({ court_names: packedCourts }).eq('id', tId);
+    if (tErr) throw tErr;
+    const { error: mErr } = await client.from('matches')
+      .update({ court_name: newName, updated_at: new Date().toISOString() })
+      .eq('tournament_id', tId)
+      .eq('court_index', courtIndex);
+    if (mErr) throw mErr;
+  }
+
   return {
     isEnabled: () => isEnabled,
     getUser: () => currentUser,
@@ -396,6 +413,7 @@ window.PadelCloud = (function () {
     insertRound,
     updateMatch,
     updateTournamentStatus,
+    updateCourtName,
     deleteTournament,
     updateProfile,
     addProfile,

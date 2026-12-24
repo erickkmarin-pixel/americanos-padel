@@ -888,7 +888,7 @@ function renderCanchasView() {
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>#</th><th>Jugador</th><th class="text-center">PJ</th><th class="text-center">G-E-P</th><th class="text-center">DIF</th><th class="text-right">PTS</th></tr></thead>
+            <thead><tr><th>#</th><th>Jugador</th><th class="text-center">PJ</th><th class="text-center">G-E-P</th><th class="text-right">PTS</th></tr></thead>
             <tbody>
               ${mini.map(r => {
                 const p = getPlayer(r.playerId);
@@ -897,7 +897,6 @@ function renderCanchasView() {
                   <td><div class="row">${renderAvatar(p,'avatar-sm')}<strong class="truncate">${escapeHtml(p?.name||'?')}</strong></div></td>
                   <td class="text-center muted tabular-nums">${r.played}</td>
                   <td class="text-center muted tabular-nums">${r.wins}-${r.draws}-${r.losses}</td>
-                  <td class="text-center tabular-nums font-semibold ${r.diff>0?'text-success':r.diff<0?'text-error':'muted'}">${r.diff>0?'+':''}${r.diff}</td>
                   <td class="text-right font-bold tabular-nums text-primary">${r.pointsFor}</td>
                 </tr>`;
               }).join('')}
@@ -921,7 +920,7 @@ function renderPodiumCards(topRows, mode = 'global') {
         const p = getPlayer(r.playerId);
         const pos = top3.indexOf(r) + 1;
         const subText = mode === 'tournament'
-          ? `${r.wins}G-${r.draws}E-${r.losses}P · ${r.diff >= 0 ? '+' : ''}${r.diff}`
+          ? `${r.wins}G-${r.draws}E-${r.losses}P`
           : `${r.titles}🏆 · ${r.winRate}%`;
         return `
           <div class="card card-pad text-center stack podium-card ${pos === 1 ? 'podium-first' : ''}" onclick="openPlayerModal('${r.playerId}')">
@@ -943,6 +942,7 @@ function renderPodiumCards(topRows, mode = 'global') {
 function renderTorneosView() {
   const t = getTournament(ui.selectedTournamentId) || state.tournaments[0] || null;
   if (t && ui.selectedTournamentId !== t.id) ui.selectedTournamentId = t.id;
+  if (ui.standingsSort !== 'points' && ui.standingsSort !== 'wins') ui.standingsSort = 'points';
   const st = t ? computeTournamentStandings(t, ui.standingsSort) : [];
   const tDur = t ? getTournamentDurationInfo(t) : null;
   const podiumRows = t ? computeTournamentStandings(t, 'points').filter(r => r.played > 0) : [];
@@ -976,7 +976,7 @@ function renderTorneosView() {
           <div class="card-header">
             <div class="min-w-0">
               <h2>${escapeHtml(t.name)} <span class="badge ${t.status==='active'?'badge-success':'badge-muted'}">${t.status==='active'?'● En curso':'🏆 Finalizado'}</span></h2>
-              <div class="text-xs muted">${t.format==='mexicano'?'Mexicano':'Americano'} · ${t.pointsPerMatch} pts${t.createdBy&&getPlayer(t.createdBy)?` · Organizó: ${escapeHtml(getShortPlayerName(getPlayer(t.createdBy)))}`:''} · Desempate: Puntos → Dif → PG → Promedio</div>
+              <div class="text-xs muted">${t.format==='mexicano'?'Mexicano':'Americano'} · ${t.pointsPerMatch} pts${t.createdBy&&getPlayer(t.createdBy)?` · Organizó: ${escapeHtml(getShortPlayerName(getPlayer(t.createdBy)))}`:''}</div>
               <div class="t-meta-grid">
                 ${t.location ? `<span class="t-meta-chip">📍 <strong>${escapeHtml(t.location)}</strong></span>` : ''}
                 ${tDur?.openedAtIso ? `<span class="t-meta-chip">🟢 Abrió: <strong>${formatDateTime(tDur.openedAtIso)}</strong></span>` : ''}
@@ -988,8 +988,6 @@ function renderTorneosView() {
             <div class="row-wrap">
               <select class="select select-inline" onchange="ui.standingsSort=this.value;renderAll()">
                 <option value="points" ${ui.standingsSort==='points'?'selected':''}>Puntos totales</option>
-                <option value="avg" ${ui.standingsSort==='avg'?'selected':''}>Promedio / PJ</option>
-                <option value="diff" ${ui.standingsSort==='diff'?'selected':''}>Diferencia</option>
                 <option value="wins" ${ui.standingsSort==='wins'?'selected':''}>Ganados</option>
               </select>
               <button type="button" class="btn btn-outline btn-sm" onclick="copyTournamentSummary('${t.id}')">📲 Copiar resultados</button>
@@ -1002,14 +1000,12 @@ function renderTorneosView() {
 
           <div class="table-wrap">
             <table>
-              <thead><tr><th>#</th><th>Jugador</th><th class="text-center">PJ</th><th class="text-center">G</th><th class="text-center">E</th><th class="text-center">P</th><th class="text-center">GF</th><th class="text-center">GC</th><th class="text-center">DIF</th><th class="text-center">PROM</th><th class="text-right">PTS</th></tr></thead>
+              <thead><tr><th>#</th><th>Jugador</th><th class="text-center">PJ</th><th class="text-center">G</th><th class="text-center">E</th><th class="text-center">P</th><th class="text-right">PTS</th></tr></thead>
               <tbody>${st.map(r => { const p = getPlayer(r.playerId); return `<tr class="clickable" onclick="openPlayerModal('${r.playerId}')">
                 <td class="font-bold tabular-nums">${r.rank<=3?['🥇','🥈','🥉'][r.rank-1]:r.rank}</td>
                 <td><div class="row">${renderAvatar(p,'avatar-sm')}<strong>${escapeHtml(p?.name||'?')}</strong></div></td>
                 <td class="text-center tabular-nums">${r.played}</td><td class="text-center text-success tabular-nums">${r.wins}</td><td class="text-center muted tabular-nums">${r.draws}</td><td class="text-center text-error tabular-nums">${r.losses}</td>
-                <td class="text-center tabular-nums">${r.pointsFor}</td><td class="text-center muted tabular-nums">${r.pointsAgainst}</td>
-                <td class="text-center font-semibold tabular-nums ${r.diff>0?'text-success':r.diff<0?'text-error':''}">${r.diff>0?'+':''}${r.diff}</td>
-                <td class="text-center muted tabular-nums">${r.avg.toFixed(1)}</td><td class="text-right font-bold text-primary tabular-nums">${r.pointsFor}</td>
+                <td class="text-right font-bold text-primary tabular-nums">${r.pointsFor}</td>
               </tr>`; }).join('')}</tbody>
             </table>
           </div>
@@ -2813,8 +2809,7 @@ function copyTournamentSummary(tId) {
   rows.forEach((r, idx) => {
     const p = getPlayer(r.playerId);
     const pos = idx < 3 ? medals[idx] : `${idx + 1}.`;
-    const diffStr = `${r.diff >= 0 ? '+' : ''}${r.diff}`;
-    lines.push(`${pos} *${p?.name || '?'}* — ${r.pointsFor} pts (${r.wins}G-${r.draws}E-${r.losses}P | Dif ${diffStr})`);
+    lines.push(`${pos} *${p?.name || '?'}* — ${r.pointsFor} pts (${r.wins}G-${r.draws}E-${r.losses}P)`);
   });
   const text = lines.join('\n');
   if (navigator.clipboard?.writeText) {

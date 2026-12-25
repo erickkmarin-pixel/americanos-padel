@@ -20,9 +20,12 @@ const AVATAR_PALETTES = [
 ];
 
 const STORAGE_KEY = 'padelclub_americano_state_v1';
+const GROUPS_STORAGE_KEY = 'padelclub_groups_store_v1';
+const INVITE_SESSION_KEY = 'padelclub_pending_invite_v1';
 const THEME_KEY = 'padelclub_theme_v2';
 const FINISH_MAP_KEY = 'padelclub_tournament_finished_v1';
 
+let localGroupsStore = null;
 let state = null;
 let ui = {
   tab: 'canchas',
@@ -34,10 +37,13 @@ let ui = {
   rankingSearch: '',
   standingsSort: 'points',
   playerSearch: '',
-  auth: { role: 'viewer', playerId: null },
+  auth: { role: 'viewer', playerId: null, isLoggedIn: false },
   photoUploadPlayerId: null,
   durationIntervalId: null,
-  inlineScore: null
+  inlineScore: null,
+  pendingInviteCode: null,
+  pendingInvitePreview: null,
+  publicTournamentId: null
 };
 
 // ============================================================
@@ -154,20 +160,106 @@ function applyPresetScores(rounds, matrix, totalPts) {
   });
 }
 
+function generateLocalInviteCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+  return code;
+}
+
+function buildLocalStoreFromSingleState(single) {
+  const gId = 'g_main';
+  const clubName = single?.settings?.clubName || 'PádelClub · Los Jueves';
+  const players = (single.players || []).map(p => ({
+    ...p,
+    isGuest: p.isGuest === true,
+    hasAccount: p.isGuest !== true
+  }));
+  return {
+    activeGroupId: gId,
+    groups: [
+      {
+        id: gId,
+        name: clubName,
+        inviteCode: 'JUEV24',
+        myRole: 'admin',
+        settings: single.settings,
+        players,
+        tournaments: single.tournaments || []
+      }
+    ]
+  };
+}
+
+function projectLocalActiveGroup(store) {
+  const s = store || localGroupsStore;
+  if (!s || !Array.isArray(s.groups) || !s.groups.length) return generateSeedState();
+  const active = s.groups.find(g => g.id === s.activeGroupId) || s.groups[0];
+  s.activeGroupId = active.id;
+  const groupsMeta = s.groups.map(g => ({
+    id: g.id,
+    name: g.name,
+    inviteCode: g.inviteCode,
+    myRole: g.myRole || 'admin',
+    memberCount: (g.players || []).length,
+    scoringMode: g.settings?.scoringMode || 'approval',
+    courtTheme: g.settings?.courtTheme || 'sunset',
+    defaultCourts: g.settings?.defaultCourts || []
+  }));
+  return {
+    multiGroup: true,
+    groups: groupsMeta,
+    activeGroup: groupsMeta.find(g => g.id === active.id) || groupsMeta[0],
+    settings: active.settings,
+    players: active.players,
+    historicalPlayers: active.players,
+    tournaments: active.tournaments
+  };
+}
+
 function loadState() {
+  try {
+    const rawMulti = localStorage.getItem(GROUPS_STORAGE_KEY);
+    if (rawMulti) {
+      const parsed = JSON.parse(rawMulti);
+      if (parsed && Array.isArray(parsed.groups) && parsed.groups.length) {
+        localGroupsStore = parsed;
+        return projectLocalActiveGroup(localGroupsStore);
+      }
+    }
+  } catch {}
+  let legacy = null;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && parsed.players && parsed.tournaments && parsed.settings) return parsed;
+      if (parsed && parsed.players && parsed.tournaments && parsed.settings) legacy = parsed;
     }
   } catch {}
-  return generateSeedState();
+  localGroupsStore = buildLocalStoreFromSingleState(legacy || generateSeedState());
+  return projectLocalActiveGroup(localGroupsStore);
 }
 
 function saveState() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
-  catch { showToast('Almacenamiento lleno. Reduce el tamaño de fotos o exporta un respaldo.', 'error'); }
+  if (window.PadelCloud?.isEnabled()) return;
+  try {
+    if (!localGroupsStore || !Array.isArray(localGroupsStore.groups) || !localGroupsStore.groups.length) {
+      localGroupsStore = buildLocalStoreFromSingleState(state);
+    } else {
+      const idx = localGroupsStore.groups.findIndex(g => g.id === (state?.activeGroup?.id || localGroupsStore.activeGroupId));
+      if (idx >= 0) {
+        localGroupsStore.groups[idx].name = state.settings?.clubName || localGroupsStore.groups[idx].name;
+        localGroupsStore.groups[idx].settings = state.settings;
+        localGroupsStore.groups[idx].players = state.players;
+        localGroupsStore.groups[idx].tournaments = state.tournaments;
+        if (state.activeGroup?.inviteCode) localGroupsStore.groups[idx].inviteCode = state.activeGroup.inviteCode;
+      }
+    }
+    localStorage.setItem(GROUPS_STORAGE_KEY, JSON.stringify(localGroupsStore));
+    state = projectLocalActiveGroup(localGroupsStore);
+  } catch {
+    showToast('Almacenamiento lleno. Reduce el tamaño de fotos o exporta un respaldo.', 'error');
+  }
 }
 
 // ============================================================
@@ -389,17 +481,35 @@ function computeGlobalStats() {
 // ============================================================
 // HELPERS & PERMISSIONS
 // ============================================================
-function getPlayer(id) { return state.players.find(p => p.id === id) || null; }
+function getPlayer(id) {
+  return state.players.find(p => p.id === id)
+    || (state.historicalPlayers || []).find(p => p.id === id)
+    || null;
+}
 function getTournament(id) { return state.tournaments.find(t => t.id === id) || state.tournaments[0] || null; }
-function isAdmin() { return ui.auth.role === 'admin'; }
-function isPlayerLogged() { return ui.auth.role === 'player' && !!ui.auth.playerId; }
-function canEditProfile(pid) { return isAdmin() || (isPlayerLogged() && ui.auth.playerId === pid); }
-function canCreateTournament() { return isAdmin() || isPlayerLogged(); }
-function canManageActiveTournament(t) { return !!t && (isAdmin() || (isPlayerLogged() && t.status === 'active' && t.createdBy === ui.auth.playerId)); }
-function canDeleteTournament(t) { return !!t && (isAdmin() || (isPlayerLogged() && t.status === 'active' && t.createdBy === ui.auth.playerId)); }
+function isMultiGroupMode() { return !!state?.multiGroup; }
+function getActiveGroup() { return state?.activeGroup || null; }
+function isAdmin() { return !state?.isPublicSnapshot && ui.auth.role === 'admin'; }
+function isPlayerLogged() { return !state?.isPublicSnapshot && ui.auth.role === 'player' && !!ui.auth.playerId; }
+function isLoggedIn() { return isAdmin() || isPlayerLogged() || !!ui.auth?.isLoggedIn; }
+function canEditProfile(pid) {
+  if (state?.isPublicSnapshot) return false;
+  if (ui.auth.playerId && ui.auth.playerId === pid && (isPlayerLogged() || isAdmin())) return true;
+  if (!isAdmin()) return false;
+  if (window.PadelCloud?.isEnabled() && window.PadelCloud?.isMultiGroupEnabled()) {
+    const target = getPlayer(pid);
+    return !!target && !!target.isGuest;
+  }
+  return true;
+}
+function canAddGuest() { return !state?.isPublicSnapshot && (isAdmin() || (isMultiGroupMode() && isPlayerLogged())); }
+function canCreateTournament() { return !state?.isPublicSnapshot && (isAdmin() || isPlayerLogged()); }
+function canManageActiveTournament(t) { return !state?.isPublicSnapshot && !!t && (isAdmin() || (isPlayerLogged() && t.status === 'active' && t.createdBy === ui.auth.playerId)); }
+function canDeleteTournament(t) { return !state?.isPublicSnapshot && !!t && (isAdmin() || (isPlayerLogged() && t.status === 'active' && t.createdBy === ui.auth.playerId)); }
 function canReopenTournament() { return isAdmin(); }
 function canScoreMatch(match, tournament = null) {
   const t = tournament || getTournament(ui.selectedTournamentId);
+  if (state?.isPublicSnapshot) return { allowed: false, reason: 'Vista pública de solo lectura. Inicia sesión y únete al grupo para cargar marcadores.' };
   if (isAdmin()) return { allowed: true, mode: 'confirm' };
   if (t && t.status === 'finished') return { allowed: false, reason: 'Torneo cerrado. Solo el Admin puede editar resultados históricos.' };
   if (!isPlayerLogged()) return { allowed: false, reason: 'Inicia sesión como Jugador o Admin para cargar marcadores.' };
@@ -578,19 +688,168 @@ function ensureDurationTicker() {
   ui.durationIntervalId = setInterval(updateLiveDurations, 1000);
 }
 
+function renderGroupBar() {
+  const wrap = document.getElementById('group-bar-wrap');
+  const brandSub = document.getElementById('brand-sub-text');
+  if (!wrap) return;
+
+  if (state?.isPublicSnapshot) {
+    wrap.classList.remove('hidden');
+    if (brandSub) brandSub.textContent = state.activeGroup?.name || 'Torneo compartido';
+    wrap.innerHTML = `
+      <div class="container group-bar">
+        <div class="row min-w-0" style="gap:6px">
+          <span class="badge badge-primary">👁️ En vivo</span>
+          <span class="text-xs font-bold truncate">${escapeHtml(state.activeGroup?.name || 'Torneo compartido')}</span>
+        </div>
+        <div class="group-bar-actions">
+          <button class="group-bar-pill" onclick="openAuthModal('signup')">Crear mi club</button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const ag = getActiveGroup();
+  if (!isMultiGroupMode() || !ag || state?.needsAuth || state?.needsGroup) {
+    wrap.classList.add('hidden');
+    wrap.innerHTML = '';
+    if (brandSub) brandSub.textContent = 'Americano & Mexicano';
+    return;
+  }
+
+  if (brandSub) brandSub.textContent = ag.name || 'Americano & Mexicano';
+  wrap.classList.remove('hidden');
+  const countTxt = `${(state.players || []).length} jug.`;
+  const groupsCount = (state.groups || []).length;
+  wrap.innerHTML = `
+    <div class="container group-bar">
+      <button class="group-switcher-btn" onclick="openGroupsModal()" title="Cambiar o crear grupo">
+        <span class="group-switcher-dot"></span>
+        <span class="group-switcher-name">${escapeHtml(ag.name)}</span>
+        <span class="text-xs muted hide-xs">· ${countTxt}</span>
+        ${ag.myRole === 'admin' ? '<span class="text-xs text-warning">★</span>' : ''}
+        <span class="group-switcher-caret">▾</span>
+      </button>
+      <div class="group-bar-actions">
+        ${groupsCount > 1 ? `<button class="btn btn-outline btn-sm hide-xs" style="padding:4px 9px;font-size:11.5px" onclick="openGroupsModal()">${groupsCount} grupos</button>` : ''}
+        <button class="group-bar-pill" onclick="openShareModal('invite')">🔗 Invitar</button>
+      </div>
+    </div>
+  `;
+}
+
+function renderWelcomeHubView() {
+  const prev = ui.pendingInvitePreview;
+  const code = ui.pendingInviteCode;
+  return `
+    <div class="welcome-hub">
+      <section class="live-empty-hero">
+        <div class="live-empty-icon">🎾</div>
+        <div>
+          <h1>${prev ? `Te invitaron a "${escapeHtml(prev.name)}"` : 'PádelClub · Grupos Privados'}</h1>
+          <p class="text-sm muted" style="max-width:440px;margin-top:6px">
+            ${prev
+              ? `Únete al grupo (${prev.memberCount || 0} jugadores) para ver las canchas en vivo, cargar tus marcadores y aparecer en el ranking.`
+              : 'Organiza americanos y mexicanos por comunidades privadas. Cada grupo tiene sus propios jugadores, canchas y ranking independiente.'}
+          </p>
+        </div>
+        ${code ? `<span class="badge badge-warning">🎟️ Código listo: ${escapeHtml(code)}</span>` : ''}
+        <div class="live-empty-actions">
+          <button class="btn btn-primary" onclick="openAuthModal('signup')">${prev ? 'Crear cuenta y unirme' : 'Crear cuenta gratis'}</button>
+          <button class="btn btn-outline" onclick="openAuthModal('signin')">Ya tengo cuenta · Entrar</button>
+        </div>
+      </section>
+
+      <div class="hub-option-grid">
+        <button class="hub-option-card" onclick="openAuthModal('signup')">
+          <div class="hub-option-icon">🏟️</div>
+          <div class="hub-option-title">Crea tu propio grupo</div>
+          <div class="text-xs muted">Ideal para tu club de siempre o un viaje a otra ciudad. Tú eres Admin y puedes agregar invitados sin obligarlos a registrarse.</div>
+        </button>
+        <button class="hub-option-card" onclick="openJoinGroupModal('${escapeAttr(code || '')}')">
+          <div class="hub-option-icon">🎟️</div>
+          <div class="hub-option-title">¿Tienes un código de invitación?</div>
+          <div class="text-xs muted">Pega el código de 6 letras que te mandaron por WhatsApp para entrar directo al grupo de tus amigos.</div>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function renderNoGroupHubView() {
+  const prev = ui.pendingInvitePreview;
+  const code = ui.pendingInviteCode;
+  return `
+    <div class="welcome-hub">
+      <section class="live-empty-hero">
+        <div class="live-empty-icon">🏟️</div>
+        <div>
+          <h1>${prev ? `¡Listo para unirte a "${escapeHtml(prev.name)}"!` : '¡Bienvenido a PádelClub!'}</h1>
+          <p class="text-sm muted" style="max-width:440px;margin-top:6px">
+            ${prev
+              ? 'Toca el botón de abajo para entrar al grupo con tus amigos.'
+              : 'Aún no perteneces a ningún grupo. Crea tu primer club en 5 segundos o únete con un código de invitación.'}
+          </p>
+        </div>
+        ${code ? `
+          <div class="live-empty-actions">
+            <button class="btn btn-primary" onclick="joinPendingInviteNow()">🎟️ Unirme a ${escapeHtml(prev?.name || code)}</button>
+          </div>
+        ` : ''}
+      </section>
+
+      <div class="hub-option-grid">
+        <button class="hub-option-card primary-opt" onclick="openCreateGroupModal()">
+          <div class="hub-option-icon">✨</div>
+          <div class="hub-option-title">+ Crear mi grupo / club</div>
+          <div class="text-xs muted">Serás el Administrador. Podrás invitar por WhatsApp o agregar invitados rápidos solo por nombre.</div>
+        </button>
+        <button class="hub-option-card" onclick="openJoinGroupModal('${escapeAttr(code || '')}')">
+          <div class="hub-option-icon">🎟️</div>
+          <div class="hub-option-title">Unirme con código</div>
+          <div class="text-xs muted">Ingresa el código de 6 caracteres que te compartió el organizador del grupo.</div>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
 function renderNav() {
-  const desktopHtml = TABS.map(t => `<button class="nav-btn ${ui.tab===t.id?'active':''}" onclick="navigate('${t.id}')"><span class="nav-icon">${renderNavIcon(t, 16, 'd')}</span><span>${t.label}</span></button>`).join('');
-  const mobileHtml = TABS.map(t => `<button class="bottom-nav-btn ${ui.tab===t.id?'active':''}" onclick="navigate('${t.id}')"><span class="bnav-icon">${renderNavIcon(t, 20, 'm')}</span><span class="bnav-label">${t.label}</span></button>`).join('');
-  document.getElementById('desktop-nav').innerHTML = desktopHtml;
-  document.getElementById('mobile-nav').innerHTML = mobileHtml;
+  const hideNav = !!(state?.needsAuth || state?.needsGroup);
+  const dNav = document.getElementById('desktop-nav');
+  const mNav = document.getElementById('mobile-nav');
+  const bWrap = document.getElementById('bottom-nav-wrap');
+  if (hideNav) {
+    if (dNav) dNav.innerHTML = '';
+    if (mNav) mNav.innerHTML = '';
+    if (bWrap) bWrap.classList.add('hidden');
+  } else {
+    const desktopHtml = TABS.map(t => `<button class="nav-btn ${ui.tab===t.id?'active':''}" onclick="navigate('${t.id}')"><span class="nav-icon">${renderNavIcon(t, 16, 'd')}</span><span>${t.label}</span></button>`).join('');
+    const mobileHtml = TABS.map(t => `<button class="bottom-nav-btn ${ui.tab===t.id?'active':''}" onclick="navigate('${t.id}')"><span class="bnav-icon">${renderNavIcon(t, 20, 'm')}</span><span class="bnav-label">${t.label}</span></button>`).join('');
+    if (dNav) dNav.innerHTML = desktopHtml;
+    if (mNav) mNav.innerHTML = mobileHtml;
+    if (bWrap) bWrap.classList.remove('hidden');
+  }
+  renderGroupBar();
   const rb = document.getElementById('role-btn');
   if (isAdmin()) { rb.className = 'btn btn-warning-outline btn-sm'; rb.textContent = '★ Admin'; }
   else if (isPlayerLogged()) { const p = getPlayer(ui.auth.playerId); rb.className = 'btn btn-success-outline btn-sm'; rb.textContent = '★ ' + getShortPlayerName(p); }
+  else if (isLoggedIn()) { rb.className = 'btn btn-success-outline btn-sm'; rb.textContent = '👤 Cuenta'; }
   else { rb.className = 'btn btn-primary btn-sm'; rb.textContent = 'Entrar'; }
 }
 
 function renderAll() {
   renderNav();
+  const main = document.getElementById('main-content');
+  if (state?.needsAuth) {
+    main.innerHTML = renderWelcomeHubView();
+    return;
+  }
+  if (state?.needsGroup) {
+    main.innerHTML = renderNoGroupHubView();
+    return;
+  }
   if (!ui.selectedTournamentId || !state.tournaments.some(t => t.id === ui.selectedTournamentId)) {
     ui.selectedTournamentId = (state.tournaments.find(t => t.status === 'active') || state.tournaments[0])?.id || null;
   }
@@ -602,7 +861,6 @@ function renderAll() {
   const tabChanged = ui.lastRenderedTab !== ui.tab;
   ui.lastRenderedTab = ui.tab;
 
-  const main = document.getElementById('main-content');
   if (ui.tab === 'canchas') main.innerHTML = renderCanchasView();
   else if (ui.tab === 'torneos') main.innerHTML = renderTorneosView();
   else if (ui.tab === 'ranking') main.innerHTML = renderRankingView();
@@ -1207,13 +1465,28 @@ function renderRankingView() {
 
 function renderJugadoresView() {
   const { byId } = computeGlobalStats();
+  const ag = getActiveGroup();
+  const hasGuests = state.players.some(p => p.isGuest);
   const list = state.players.filter(p => !ui.playerSearch || p.name.toLowerCase().includes(ui.playerSearch.toLowerCase()));
   return `
     <div class="stack">
       <div class="row-wrap between">
-        <div><h1>Jugadores (${state.players.length})</h1><div class="text-sm muted">Perfiles con foto e historial.</div></div>
-        ${isAdmin()?`<button class="btn btn-primary" onclick="openAddPlayerModal()">+ Agregar jugador</button>`:`<button class="btn btn-outline btn-sm" onclick="openAuthModal()">Entrar para editar tu perfil</button>`}
+        <div>
+          <h1>Jugadores (${state.players.length})</h1>
+          <div class="text-sm muted">${ag ? `Miembros e invitados de ${escapeHtml(ag.name)}.` : 'Perfiles con foto e historial.'}</div>
+        </div>
+        <div class="row-wrap">
+          ${isMultiGroupMode() && ag?.inviteCode ? `<button class="btn btn-outline btn-sm" onclick="openShareModal('invite')">🔗 Invitar</button>` : ''}
+          ${canAddGuest()
+            ? `<button class="btn btn-primary btn-sm" onclick="openAddPlayerModal()">+ ${isMultiGroupMode() ? 'Invitado rápido' : 'Agregar jugador'}</button>`
+            : `<button class="btn btn-outline btn-sm" onclick="openAuthModal()">Entrar para editar tu perfil</button>`}
+        </div>
       </div>
+      ${isMultiGroupMode() && hasGuests && isLoggedIn() ? `
+        <div class="callout text-xs">
+          <span>🙋 ¿Jugaste antes como <strong>Invitado</strong>? Toca tu nombre abajo y pulsa <strong>Reclamar historial</strong> para fusionar esos partidos con tu cuenta.</span>
+        </div>
+      ` : ''}
       <input id="players-search-input" class="input" style="max-width:340px" placeholder="Filtrar jugadores..." value="${escapeAttr(ui.playerSearch)}" oninput="ui.playerSearch=this.value;renderAll()" />
       <div class="grid-players">
         ${list.map(p => {
@@ -1221,6 +1494,7 @@ function renderJugadoresView() {
           return `<div class="card player-card" onclick="openPlayerModal('${p.id}')">
             ${renderAvatar(p,'avatar-player')}
             <div class="player-card-name">${escapeHtml(p.name)}${p.isAdmin?' ★':''}</div>
+            ${p.isGuest ? '<span class="guest-badge">Invitado</span>' : ''}
             <span class="badge text-primary tabular-nums">${st.played ? `${st.ptsPct.toFixed(1)}% pts` : 'Sin partidos'}</span>
             <div class="grid-3-mini player-card-stats">
               <div><div class="font-bold text-sm tabular-nums">${st.played}</div><div class="text-xs muted">PJ</div></div>
@@ -1236,31 +1510,104 @@ function renderJugadoresView() {
 
 function renderAdminView() {
   const s = state.settings, adm = isAdmin();
+  const ag = getActiveGroup();
+  const cloud = !!window.PadelCloud?.isEnabled();
+  const cloudLegacy = cloud && !window.PadelCloud?.isMultiGroupEnabled();
+  const mg = isMultiGroupMode();
+
   return `
     <div class="stack" style="max-width:860px">
-      <div><h1>Roles, Seguridad y Configuración</h1><div class="text-sm muted">Esquema de 3 roles pensado para grupos de amigos: cero fricción y datos protegidos.</div></div>
+      <div class="row-wrap between">
+        <div>
+          <h1>${mg && ag ? `Admin · ${escapeHtml(ag.name)}` : 'Roles, Seguridad y Configuración'}</h1>
+          <div class="text-sm muted">${mg ? 'Cada grupo tiene sus propios administradores, código de invitación y configuración independiente.' : 'Esquema de 3 roles pensado para grupos de amigos: cero fricción y datos protegidos.'}</div>
+        </div>
+        ${mg ? `<button class="btn btn-outline btn-sm" onclick="openGroupsModal()">🏟️ Mis grupos (${(state.groups||[]).length})</button>` : ''}
+      </div>
+
+      ${cloudLegacy ? `
+        <section class="card card-pad stack migration-card">
+          <div class="row-wrap between">
+            <div>
+              <h2>🚀 Activar Modo Multi-Grupos en Supabase</h2>
+              <div class="text-xs muted" style="margin-top:4px">Tu app ya está lista para grupos privados, códigos de invitación e invitados rápidos. Solo falta ejecutar el script SQL en Supabase (conserva todos tus jugadores, fotos y torneos actuales).</div>
+            </div>
+            <span class="badge badge-warning">1 paso pendiente</span>
+          </div>
+          <div class="text-xs" style="opacity:0.92">
+            <strong>1.</strong> Pulsa <em>Copiar SQL de migración</em> · <strong>2.</strong> Abre tu Supabase → <strong>SQL Editor → New Query</strong> → Pega y pulsa <strong>Run</strong> · <strong>3.</strong> Recarga la app.
+          </div>
+          <div class="row-wrap">
+            <button class="btn btn-primary btn-sm" onclick="copyMigrationSql()">📋 Copiar SQL de migración</button>
+            <a class="btn hero-btn-glass btn-sm" href="./supabase-groups-migration.sql" target="_blank" rel="noopener">Ver archivo SQL ↗</a>
+          </div>
+        </section>
+      ` : ''}
+
       <section class="card table-wrap">
-        <div class="card-header"><h2>Matriz de Permisos</h2></div>
+        <div class="card-header"><h2>Matriz de Permisos ${mg ? 'del Grupo' : ''}</h2></div>
         <table>
-          <thead><tr><th>Acción</th><th class="text-center">Espectador</th><th class="text-center">Jugador</th><th class="text-center text-warning">Administrador</th></tr></thead>
+          <thead><tr><th>Acción</th><th class="text-center">Espectador</th><th class="text-center">Miembro</th><th class="text-center text-warning">Admin ${mg ? 'del Grupo' : ''}</th></tr></thead>
           <tbody>
-            <tr><td>Ver canchas, ranking y perfiles</td><td class="text-center">✓</td><td class="text-center">✓</td><td class="text-center text-success font-bold">✓</td></tr>
-            <tr><td>Subir foto y editar su propio perfil</td><td class="text-center">—</td><td class="text-center">✓</td><td class="text-center text-success font-bold">✓ (todos)</td></tr>
-            <tr><td>Crear nuevos torneos (Americano / Mexicano)</td><td class="text-center">—</td><td class="text-center">✓</td><td class="text-center text-success font-bold">✓</td></tr>
+            <tr><td>Ver canchas, ranking y perfiles</td><td class="text-center">${mg ? 'Solo link' : '✓'}</td><td class="text-center">✓</td><td class="text-center text-success font-bold">✓</td></tr>
+            <tr><td>Subir foto y editar su propio perfil</td><td class="text-center">—</td><td class="text-center">✓</td><td class="text-center text-success font-bold">✓</td></tr>
+            <tr><td>Crear nuevos grupos (ej. viaje / club)</td><td class="text-center">—</td><td class="text-center">✓ (Admin ahí)</td><td class="text-center text-success font-bold">✓</td></tr>
+            <tr><td>Agregar invitados rápidos y crear torneos</td><td class="text-center">—</td><td class="text-center">✓</td><td class="text-center text-success font-bold">✓</td></tr>
             <tr><td>Cargar marcador de su partido</td><td class="text-center">—</td><td class="text-center">${s.scoringMode==='admin'?'—':s.scoringMode==='open'?'✓':'⏳ Aprobación'}</td><td class="text-center text-success font-bold">✓</td></tr>
             <tr><td>Cerrar o borrar sus torneos ABIERTOS</td><td class="text-center">—</td><td class="text-center">✓ (los suyos)</td><td class="text-center text-success font-bold">✓ (todos)</td></tr>
-            <tr><td>Aprobar / editar resultados en torneo abierto</td><td class="text-center">—</td><td class="text-center">✓ (en los suyos)</td><td class="text-center text-success font-bold">✓ (todos)</td></tr>
             <tr><td>Reabrir o borrar torneos ya CERRADOS</td><td class="text-center">—</td><td class="text-center">—</td><td class="text-center text-success font-bold">✓</td></tr>
-            <tr><td>Eliminar jugadores del club</td><td class="text-center">—</td><td class="text-center">—</td><td class="text-center text-success font-bold">✓</td></tr>
+            <tr><td>Gestionar admins, código y expulsar miembros</td><td class="text-center">—</td><td class="text-center">—</td><td class="text-center text-success font-bold">✓</td></tr>
           </tbody>
         </table>
       </section>
+
+      ${mg && ag ? `
+        <section class="card card-pad stack">
+          <div class="row-wrap between">
+            <div>
+              <h2>Invitaciones y Miembros (${state.players.length})</h2>
+              <div class="text-xs muted">Código actual del grupo: <strong class="text-primary">${escapeHtml(ag.inviteCode || '—')}</strong></div>
+            </div>
+            <div class="row-wrap">
+              <button class="btn btn-primary btn-sm" onclick="openShareModal('invite')">🔗 Compartir invitación</button>
+              ${adm ? `<button class="btn btn-outline btn-sm" onclick="regenerateGroupInviteCode()">↻ Nuevo código</button>` : ''}
+            </div>
+          </div>
+          ${adm ? `
+            <div class="member-manage-list">
+              ${state.players.map(p => {
+                const isMe = ui.auth.playerId && ui.auth.playerId === p.id;
+                return `
+                  <div class="member-manage-row">
+                    <div class="row min-w-0" style="gap:10px">
+                      ${renderAvatar(p, 'avatar-sm')}
+                      <div class="min-w-0">
+                        <div class="text-sm font-bold truncate">${escapeHtml(p.name)} ${isMe ? '<span class="text-xs muted">(Tú)</span>' : ''}</div>
+                        <div class="row" style="gap:6px;margin-top:2px">
+                          ${p.isAdmin ? '<span class="badge badge-warning">★ Admin</span>' : p.isGuest ? '<span class="guest-badge">Invitado sin cuenta</span>' : '<span class="badge badge-muted">Miembro</span>'}
+                        </div>
+                      </div>
+                    </div>
+                    ${!isMe ? `
+                      <div class="row-wrap" style="gap:5px">
+                        ${!p.isGuest ? `<button class="btn btn-outline btn-sm" style="padding:4px 8px;font-size:11.5px" onclick="toggleMemberAdminRole('${p.id}','${p.isAdmin?'member':'admin'}')">${p.isAdmin?'Quitar Admin':'★ Hacer Admin'}</button>` : ''}
+                        <button class="btn btn-outline-danger btn-sm" style="padding:4px 8px;font-size:11.5px" onclick="confirmRemoveGroupMember('${p.id}')">Quitar</button>
+                      </div>
+                    ` : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : `<div class="text-xs muted">Solo los Administradores de este grupo pueden cambiar roles o expulsar miembros.</div>`}
+        </section>
+      ` : ''}
+
       <section class="card card-pad stack">
-        <div class="row between"><div><h2>Configuración del Club</h2><div class="text-xs muted">${adm?'Sesión Admin activa.':'Desbloquea el modo Admin (PIN demo: 1234).'}</div></div>${!adm?`<button class="btn btn-primary btn-sm" onclick="openAuthModal('admin')">Desbloquear Admin</button>`:`<span class="badge badge-warning">★ Admin</span>`}</div>
+        <div class="row between"><div><h2>${mg ? 'Configuración del Grupo' : 'Configuración del Club'}</h2><div class="text-xs muted">${adm?'Sesión Admin activa.':'Desbloquea el modo Admin (PIN demo: 1234).'}</div></div>${!adm?`<button class="btn btn-primary btn-sm" onclick="openAuthModal('admin')">Desbloquear Admin</button>`:`<span class="badge badge-warning">★ Admin</span>`}</div>
         <fieldset ${adm?'':'disabled'} style="border:0;padding:0;margin:0;opacity:${adm?1:0.6}" class="stack">
           <div class="grid-2">
-            <label class="field">Nombre del club<input id="cfg-club" class="input" value="${escapeAttr(s.clubName)}" /></label>
-            <label class="field">PIN Administrador<input id="cfg-pin" class="input" type="password" value="${escapeAttr(s.adminPin)}" /></label>
+            <label class="field">${mg ? 'Nombre del grupo' : 'Nombre del club'}<input id="cfg-club" class="input" value="${escapeAttr(s.clubName)}" /></label>
+            ${!cloud ? `<label class="field">PIN Administrador<input id="cfg-pin" class="input" type="password" value="${escapeAttr(s.adminPin)}" /></label>` : '<div></div>'}
             <label class="field">Permiso para cargar marcadores
               <select id="cfg-scoring" class="select">
                 <option value="approval" ${s.scoringMode==='approval'?'selected':''}>Jugadores envían → Admin aprueba</option>
@@ -1280,11 +1627,11 @@ function renderAdminView() {
         <div class="row between">
           <div>
             <h2>Sincronización en vivo (Supabase)</h2>
-            <div class="text-xs muted">${window.PadelCloud?.isEnabled() ? '☁️ Conectado en tiempo real a Supabase. Todos los celulares ven los cambios al instante.' : 'Modo local activo. Conecta tu proyecto Supabase para sincronizar entre celulares y aplicar roles RLS en servidor.'}</div>
+            <div class="text-xs muted">${cloud ? (window.PadelCloud?.isMultiGroupEnabled() ? '☁️ Conectado en tiempo real a Supabase (Modo Multi-Grupos activo).' : '☁️ Conectado en tiempo real a Supabase (Modo Club Único · ejecuta el SQL arriba para activar Multi-Grupos).') : 'Modo local activo. Conecta tu proyecto Supabase para sincronizar entre celulares y aplicar roles RLS en servidor.'}</div>
           </div>
-          <span class="badge ${window.PadelCloud?.isEnabled() ? 'badge-success' : 'badge-muted'}">${window.PadelCloud?.isEnabled() ? '● En vivo' : 'Local'}</span>
+          <span class="badge ${cloud ? 'badge-success' : 'badge-muted'}">${cloud ? '● En vivo' : 'Local'}</span>
         </div>
-        ${!window.PadelCloud?.isEnabled() ? `
+        ${!cloud ? `
           <form onsubmit="saveSupabaseOverride(event)" class="stack">
             <div class="grid-2">
               <label class="field">Supabase Project URL<input id="sb-url" class="input" type="url" placeholder="https://xxxx.supabase.co" value="${escapeAttr(window.PadelCloud?.getConfig()?.url || '')}" required /></label>
@@ -1292,7 +1639,7 @@ function renderAdminView() {
             </div>
             <div class="row-wrap">
               <button class="btn btn-primary btn-sm" type="submit">Conectar Supabase</button>
-              <span class="text-xs muted">Asegúrate de haber ejecutado <code>supabase-schema.sql</code> en tu proyecto Supabase.</span>
+              <span class="text-xs muted">Asegúrate de haber ejecutado <code>supabase-schema.sql</code> y <code>supabase-groups-migration.sql</code>.</span>
             </div>
           </form>
         ` : `
@@ -1307,7 +1654,7 @@ function renderAdminView() {
         <div class="row-wrap">
           <button class="btn btn-primary btn-sm" onclick="openShareModal()">Compartir por WhatsApp / Link</button>
           <button class="btn btn-outline btn-sm" onclick="exportBackupJSON()">Exportar respaldo (.json)</button>
-          ${adm && !window.PadelCloud?.isEnabled()?`<label for="global-json-input" class="btn btn-outline btn-sm" style="cursor:pointer" onclick="ensureGlobalFileInputs()">Importar (.json)</label><button class="btn btn-outline-danger btn-sm" onclick="confirmResetDemo()">Restaurar demo</button>`:''}
+          ${adm && !cloud?`<label for="global-json-input" class="btn btn-outline btn-sm" style="cursor:pointer" onclick="ensureGlobalFileInputs()">Importar (.json)</label><button class="btn btn-outline-danger btn-sm" onclick="confirmResetDemo()">Restaurar demo</button>`:''}
         </div>
       </section>
     </div>
@@ -1335,14 +1682,42 @@ function openModal(html, sm = false) {
 }
 function closeModal() { const r = document.getElementById('modal-root'); r.classList.add('hidden'); r.innerHTML = ''; }
 
+function clearPendingInvite() {
+  ui.pendingInviteCode = null;
+  ui.pendingInvitePreview = null;
+  try { sessionStorage.removeItem(INVITE_SESSION_KEY); } catch {}
+  try {
+    const u = new URL(location.href);
+    if (u.searchParams.has('invite') || u.searchParams.has('code')) {
+      u.searchParams.delete('invite');
+      u.searchParams.delete('code');
+      history.replaceState({}, '', u.pathname + (u.search ? u.search : '') + u.hash);
+    }
+  } catch {}
+}
+
+function setPendingInviteCode(code) {
+  const clean = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  ui.pendingInviteCode = clean || null;
+  try {
+    if (clean) sessionStorage.setItem(INVITE_SESSION_KEY, clean);
+    else sessionStorage.removeItem(INVITE_SESSION_KEY);
+  } catch {}
+}
+
 function openAuthModal(tab) {
   const cloud = window.PadelCloud?.isEnabled();
-  const lp = isPlayerLogged() ? getPlayer(ui.auth.playerId) : null;
+  const lp = ui.auth.playerId ? getPlayer(ui.auth.playerId) : null;
+  const invPrev = ui.pendingInvitePreview;
+  const invCode = ui.pendingInviteCode;
+
   if (cloud) {
     tab = tab === 'signup' ? 'signup' : 'signin';
+    const logged = isLoggedIn();
     openModal(`
       <div class="row between"><h2>Acceso al Club (Nube)</h2><button class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
-      ${(isAdmin()||isPlayerLogged())?`<div class="callout"><span>${isAdmin()?'★ Administrador':'👤 '+escapeHtml(lp?.name||'Jugador')} ${ui.auth.email?`<small class="muted">(${escapeHtml(ui.auth.email)})</small>`:''}</span><button class="btn btn-outline-danger btn-sm" onclick="logout()">Salir</button></div>`:''}
+      ${logged?`<div class="callout"><span>${isAdmin()?'★ Admin':'👤 '+escapeHtml(lp?.name||'Mi cuenta')} ${ui.auth.email?`<small class="muted">(${escapeHtml(ui.auth.email)})</small>`:''}</span><button class="btn btn-outline-danger btn-sm" onclick="logout()">Salir</button></div>`:''}
+      ${invCode ? `<div class="callout callout-primary text-xs"><span>🎟️ Te unirás automáticamente a <strong>${escapeHtml(invPrev?.name || `grupo ${invCode}`)}</strong> al entrar.</span></div>` : ''}
       <div class="grid-2">
         <button class="btn ${tab==='signin'?'btn-primary':'btn-outline'}" onclick="openAuthModal('signin')">Iniciar sesión</button>
         <button class="btn ${tab==='signup'?'btn-primary':'btn-outline'}" onclick="openAuthModal('signup')">Crear cuenta</button>
@@ -1352,14 +1727,14 @@ function openAuthModal(tab) {
           <label class="field">Tu nombre<input id="sb-name" class="input" required placeholder="Ej: Erick Marín" /></label>
           <label class="field">Correo electrónico<input id="sb-email" class="input" type="email" required placeholder="tu@correo.com" /></label>
           <label class="field">Contraseña (mín. 6 caracteres)<input id="sb-pass" class="input" type="password" minlength="6" required /></label>
-          <button class="btn btn-primary btn-full" type="submit">Registrarme</button>
-          <div class="text-xs muted">El primer usuario del club entra como Administrador; los demás como Jugador.</div>
+          <button class="btn btn-primary btn-full" type="submit">${invCode ? 'Registrarme y unirme' : 'Registrarme'}</button>
+          <div class="text-xs muted">${window.PadelCloud?.isMultiGroupEnabled() ? 'Podrás crear tu propio grupo o unirte a grupos de amigos con código.' : 'El primer usuario del club entra como Administrador; los demás como Jugador.'}</div>
         </form>
       `:`
         <form onsubmit="submitCloudSignIn(event)" class="stack">
           <label class="field">Correo electrónico<input id="sb-email" class="input" type="email" required autofocus /></label>
           <label class="field">Contraseña<input id="sb-pass" class="input" type="password" required /></label>
-          <button class="btn btn-primary btn-full" type="submit">Entrar</button>
+          <button class="btn btn-primary btn-full" type="submit">${invCode ? 'Entrar y unirme' : 'Entrar'}</button>
         </form>
       `}
     `, true);
@@ -1388,28 +1763,55 @@ function openAuthModal(tab) {
     `}
   `, true);
 }
+
 async function submitCloudSignIn(e) {
   e.preventDefault();
   try {
     await window.PadelCloud.signIn(document.getElementById('sb-email').value.trim(), document.getElementById('sb-pass').value);
+    if (ui.pendingInviteCode && window.PadelCloud.isMultiGroupEnabled()) {
+      try {
+        const joined = await window.PadelCloud.joinGroupByCode(ui.pendingInviteCode);
+        clearPendingInvite();
+        closeModal();
+        showToast(`¡Te uniste a "${joined?.name || 'el grupo'}"!`, 'success');
+        return;
+      } catch (jErr) {
+        showToast(jErr.message || 'Sesión iniciada, pero el código de invitación no es válido.', 'info');
+      }
+    }
     await refreshCloudState();
     closeModal();
     showToast('Sesión iniciada correctamente.', 'success');
   } catch (err) { showToast(err.message || 'Error al iniciar sesión.', 'error'); }
 }
+
 async function submitCloudSignUp(e) {
   e.preventDefault();
   try {
-    await window.PadelCloud.signUp(document.getElementById('sb-email').value.trim(), document.getElementById('sb-pass').value, document.getElementById('sb-name').value.trim());
-    await refreshCloudState();
+    const code = ui.pendingInviteCode || '';
+    const data = await window.PadelCloud.signUp(
+      document.getElementById('sb-email').value.trim(),
+      document.getElementById('sb-pass').value,
+      document.getElementById('sb-name').value.trim(),
+      code
+    );
+    if (data?.session && code && window.PadelCloud.isMultiGroupEnabled()) {
+      try {
+        await window.PadelCloud.joinGroupByCode(code);
+        clearPendingInvite();
+      } catch {}
+    } else if (data?.session) {
+      await refreshCloudState();
+    }
     closeModal();
-    showToast('Cuenta creada. Si tu proyecto requiere confirmar correo, revisa tu bandeja.', 'success');
+    showToast(data?.session ? '¡Cuenta creada! Bienvenido a PádelClub.' : 'Cuenta creada. Revisa tu correo para confirmar y entrar.', 'success');
   } catch (err) { showToast(err.message || 'Error al crear cuenta.', 'error'); }
 }
+
 function submitAdminLogin(e) {
   e.preventDefault();
   if (document.getElementById('login-admin-pin').value.trim() === state.settings.adminPin) {
-    ui.auth = { role: 'admin', playerId: state.players.find(p=>p.isAdmin)?.id || null };
+    ui.auth = { role: 'admin', playerId: state.players.find(p=>p.isAdmin)?.id || state.players[0]?.id || null, isLoggedIn: true };
     closeModal(); showToast('★ Modo Administrador activado.', 'success'); renderAll();
   } else showToast('PIN incorrecto (demo: 1234).', 'error');
 }
@@ -1419,13 +1821,374 @@ function submitPlayerLogin(e) {
   const pin = document.getElementById('login-player-pin').value.trim();
   if (!p) return;
   if (p.pin && pin !== p.pin) return showToast(`PIN incorrecto (demo: ${p.pin}).`, 'error');
-  ui.auth = { role: 'player', playerId: p.id };
+  ui.auth = { role: 'player', playerId: p.id, isLoggedIn: true };
   closeModal(); showToast(`¡Hola, ${getShortPlayerName(p)}!`, 'success'); renderAll();
 }
 async function logout() {
-  if (window.PadelCloud?.isEnabled()) await window.PadelCloud.signOut();
-  ui.auth = { role: 'viewer', playerId: null };
-  closeModal(); showToast('Modo Espectador activo.', 'info'); renderAll();
+  if (window.PadelCloud?.isEnabled()) {
+    await window.PadelCloud.signOut();
+    await refreshCloudState();
+  }
+  ui.auth = { role: 'viewer', playerId: null, isLoggedIn: false };
+  closeModal(); showToast('Sesión cerrada.', 'info'); renderAll();
+}
+
+// ============================================================
+// MULTI-GROUP MODALS & ACTIONS (GROUPS, INVITES, GUESTS, ROLES)
+// ============================================================
+function openGroupsModal() {
+  if (!isMultiGroupMode()) return;
+  const groups = state.groups || [];
+  const agId = state.activeGroup?.id;
+  openModal(`
+    <div class="row between">
+      <div>
+        <h2>Mis Grupos / Clubes</h2>
+        <div class="text-xs muted">Cada grupo tiene sus propios jugadores, torneos y ranking</div>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">✕</button>
+    </div>
+
+    <div class="group-list">
+      ${groups.map(g => `
+        <button type="button" class="group-card ${g.id === agId ? 'active' : ''}" onclick="switchGroup('${g.id}')">
+          <div class="min-w-0">
+            <div class="group-card-title truncate">${escapeHtml(g.name)}</div>
+            <div class="group-card-meta">${g.memberCount || 0} jugadores · Código: <strong>${escapeHtml(g.inviteCode || '—')}</strong></div>
+          </div>
+          <div class="row" style="gap:6px;flex-shrink:0">
+            ${g.myRole === 'admin' ? '<span class="badge badge-warning">★ Admin</span>' : '<span class="badge badge-muted">Miembro</span>'}
+            ${g.id === agId ? '<span class="badge badge-success">Activo ✓</span>' : ''}
+          </div>
+        </button>
+      `).join('')}
+    </div>
+
+    <div class="grid-2">
+      <button type="button" class="btn btn-primary" onclick="openCreateGroupModal()">+ Crear nuevo grupo</button>
+      <button type="button" class="btn btn-outline" onclick="openJoinGroupModal()">🎟️ Unirme con código</button>
+    </div>
+  `, true);
+}
+
+async function switchGroup(gid) {
+  if (!gid) return;
+  ui.inlineScore = null;
+  ui.selectedTournamentId = null;
+  ui.selectedRound = null;
+  ui.highlightPlayerId = null;
+  if (window.PadelCloud?.isEnabled() && window.PadelCloud?.isMultiGroupEnabled()) {
+    try {
+      await window.PadelCloud.setActiveGroup(gid);
+      closeModal();
+      showToast(`Cambiaste a "${state.activeGroup?.name || 'grupo'}".`, 'success');
+    } catch (err) { showToast(err.message || 'No se pudo cambiar de grupo.', 'error'); }
+    return;
+  }
+  if (localGroupsStore && localGroupsStore.groups.some(g => g.id === gid)) {
+    localGroupsStore.activeGroupId = gid;
+    localStorage.setItem(GROUPS_STORAGE_KEY, JSON.stringify(localGroupsStore));
+    state = projectLocalActiveGroup(localGroupsStore);
+    const cur = state.tournaments.find(t => t.status === 'active') || state.tournaments[0];
+    ui.selectedTournamentId = cur?.id || null;
+    ui.selectedRound = cur ? getDefaultRoundIndex(cur) : 1;
+    closeModal();
+    showToast(`Cambiaste a "${state.activeGroup?.name || 'grupo'}".`, 'success');
+    renderAll();
+  }
+}
+
+function openCreateGroupModal() {
+  if (window.PadelCloud?.isEnabled() && !isLoggedIn()) {
+    openAuthModal('signup');
+    return showToast('Inicia sesión o crea tu cuenta para crear un grupo.', 'info');
+  }
+  openModal(`
+    <div class="row between">
+      <div>
+        <h2>Crear nuevo grupo</h2>
+        <div class="text-xs muted">Serás el Administrador de este grupo</div>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">✕</button>
+    </div>
+    <form onsubmit="submitCreateGroup(event)" class="stack">
+      <label class="field">Nombre del grupo o viaje
+        <input id="ng-name" class="input" required autofocus maxlength="60" placeholder="Ej: Los Jueves · Caracas, Viaje Margarita..." />
+      </label>
+      <div class="callout text-xs">
+        <span>✨ Ideal para separar tu club de siempre de torneos de viaje o grupos de oficina. Podrás agregar invitados rápidos sin cuenta o mandar link por WhatsApp.</span>
+      </div>
+      <div class="row" style="justify-content:flex-end">
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm">Crear grupo</button>
+      </div>
+    </form>
+  `, true);
+}
+
+async function submitCreateGroup(e) {
+  e.preventDefault();
+  const name = (document.getElementById('ng-name')?.value || '').trim();
+  if (name.length < 2) return showToast('Escribe un nombre válido para el grupo.', 'error');
+
+  if (window.PadelCloud?.isEnabled() && window.PadelCloud?.isMultiGroupEnabled()) {
+    try {
+      const created = await window.PadelCloud.createGroup(name);
+      ui.selectedTournamentId = null;
+      ui.selectedRound = null;
+      ui.tab = 'canchas';
+      closeModal();
+      showToast(`🏟️ Grupo "${created?.name || name}" creado. ¡Eres Admin!`, 'success');
+      renderAll();
+    } catch (err) { showToast(err.message || 'No se pudo crear el grupo.', 'error'); }
+    return;
+  }
+
+  // Modo local multi-grupo
+  if (!localGroupsStore) localGroupsStore = buildLocalStoreFromSingleState(state);
+  const newGid = 'g_' + Date.now();
+  const myProfile = ui.auth.playerId ? getPlayer(ui.auth.playerId) : state.players[0];
+  const initialPlayers = myProfile ? [{ ...myProfile, isAdmin: true, groupRole: 'admin', isGuest: false, hasAccount: true }] : [];
+  localGroupsStore.groups.push({
+    id: newGid,
+    name,
+    inviteCode: generateLocalInviteCode(),
+    myRole: 'admin',
+    settings: {
+      clubName: name,
+      adminPin: state.settings?.adminPin || '1234',
+      scoringMode: 'approval',
+      courtTheme: 'sunset',
+      defaultCourts: ['Cancha 1 · Central', 'Cancha 2 · Panorámica', 'Cancha 3 · Techada', 'Cancha 4 · Cristal']
+    },
+    players: initialPlayers,
+    tournaments: []
+  });
+  localGroupsStore.activeGroupId = newGid;
+  localStorage.setItem(GROUPS_STORAGE_KEY, JSON.stringify(localGroupsStore));
+  state = projectLocalActiveGroup(localGroupsStore);
+  ui.auth = { role: 'admin', playerId: initialPlayers[0]?.id || null, isLoggedIn: true };
+  ui.selectedTournamentId = null;
+  ui.selectedRound = 1;
+  ui.tab = 'canchas';
+  closeModal();
+  showToast(`🏟️ Grupo "${name}" creado. Agrega invitados o crea tu torneo.`, 'success');
+  renderAll();
+}
+
+function openJoinGroupModal(prefill = '') {
+  const code = String(prefill || ui.pendingInviteCode || '').trim().toUpperCase();
+  openModal(`
+    <div class="row between">
+      <div>
+        <h2>Unirme a un grupo</h2>
+        <div class="text-xs muted">Ingresa el código de 6 letras/números</div>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">✕</button>
+    </div>
+    <form onsubmit="submitJoinGroup(event)" class="stack">
+      <label class="field">Código de invitación
+        <input id="jg-code" class="input invite-code-input" required autofocus maxlength="12" value="${escapeAttr(code)}" placeholder="Ej: JUEV24" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')" />
+      </label>
+      <button type="submit" class="btn btn-primary btn-full">Unirme al grupo</button>
+    </form>
+  `, true);
+}
+
+async function submitJoinGroup(e) {
+  e.preventDefault();
+  const code = (document.getElementById('jg-code')?.value || '').trim().toUpperCase();
+  if (code.length < 4) return showToast('Escribe un código de invitación válido.', 'error');
+
+  if (window.PadelCloud?.isEnabled() && window.PadelCloud?.isMultiGroupEnabled()) {
+    if (!isLoggedIn()) {
+      setPendingInviteCode(code);
+      try { ui.pendingInvitePreview = await window.PadelCloud.getGroupPreviewByCode(code); } catch {}
+      openAuthModal('signup');
+      showToast('Crea tu cuenta o inicia sesión para entrar al grupo.', 'info');
+      return;
+    }
+    try {
+      const joined = await window.PadelCloud.joinGroupByCode(code);
+      clearPendingInvite();
+      ui.selectedTournamentId = null;
+      ui.selectedRound = null;
+      ui.tab = 'canchas';
+      closeModal();
+      showToast(`¡Te uniste a "${joined?.name || 'el grupo'}"!`, 'success');
+      renderAll();
+    } catch (err) { showToast(err.message || 'Código inválido.', 'error'); }
+    return;
+  }
+
+  // Modo local: buscar por código entre grupos existentes
+  const found = (localGroupsStore?.groups || []).find(g => (g.inviteCode || '').toUpperCase() === code);
+  if (!found) return showToast('Código no encontrado en este dispositivo (prueba con JUEV24).', 'error');
+  clearPendingInvite();
+  await switchGroup(found.id);
+}
+
+async function joinPendingInviteNow() {
+  if (!ui.pendingInviteCode) return;
+  if (window.PadelCloud?.isEnabled() && window.PadelCloud?.isMultiGroupEnabled()) {
+    if (!isLoggedIn()) { openAuthModal('signup'); return; }
+    try {
+      const joined = await window.PadelCloud.joinGroupByCode(ui.pendingInviteCode);
+      clearPendingInvite();
+      closeModal();
+      showToast(`¡Te uniste a "${joined?.name || 'el grupo'}"!`, 'success');
+      renderAll();
+    } catch (err) { showToast(err.message || 'No se pudo unir al grupo.', 'error'); }
+  }
+}
+
+function openInviteWelcomeModal(preview) {
+  if (!preview) return;
+  openModal(`
+    <div class="row between"><h2>Invitación a grupo</h2><button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
+    <div class="invite-code-box">
+      <div class="text-xs" style="opacity:0.85">TE INVITARON A UNIRTE A</div>
+      <div style="font-size:20px;font-weight:900">${escapeHtml(preview.name)}</div>
+      <div class="text-xs" style="opacity:0.85">${preview.memberCount || 0} jugadores · Código ${escapeHtml(preview.inviteCode || ui.pendingInviteCode || '')}</div>
+    </div>
+    <div class="grid-2">
+      <button type="button" class="btn btn-outline" onclick="clearPendingInvite();closeModal()">Ahora no</button>
+      <button type="button" class="btn btn-primary" onclick="joinPendingInviteNow()">Unirme al grupo</button>
+    </div>
+  `, true);
+}
+
+function confirmClaimGuest(guestPid) {
+  const g = getPlayer(guestPid);
+  if (!g) return;
+  openModal(`
+    <div class="row between"><h2>Reclamar perfil de invitado</h2><button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
+    <p class="text-sm">¿Jugaste anteriormente en este grupo como <strong>${escapeHtml(g.name)}</strong>?</p>
+    <p class="text-xs muted">Al confirmar, todos los partidos, puntos y títulos de <strong>${escapeHtml(g.name)}</strong> en este grupo se fusionarán con tu cuenta personal y el perfil de invitado desaparecerá.</p>
+    <div class="row" style="justify-content:flex-end">
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">Cancelar</button>
+      <button type="button" class="btn btn-primary btn-sm" onclick="executeClaimGuest('${guestPid}')">Sí, soy yo · Fusionar</button>
+    </div>
+  `, true);
+}
+
+async function executeClaimGuest(guestPid) {
+  const ag = getActiveGroup();
+  if (!ag || !ui.auth.playerId || ui.auth.playerId === guestPid) return;
+
+  if (window.PadelCloud?.isEnabled() && window.PadelCloud?.isMultiGroupEnabled()) {
+    try {
+      await window.PadelCloud.claimGuestProfile(ag.id, guestPid);
+      closeModal();
+      showToast('🎉 ¡Historial fusionado con tu cuenta!', 'success');
+      renderAll();
+    } catch (err) { showToast(err.message || 'No se pudo reclamar el perfil.', 'error'); }
+    return;
+  }
+
+  // Modo local: fusionar referencias en el grupo activo
+  const myPid = ui.auth.playerId;
+  state.tournaments.forEach(t => {
+    t.playerIds = [...new Set((t.playerIds || []).map(x => x === guestPid ? myPid : x))];
+    if (t.createdBy === guestPid) t.createdBy = myPid;
+    t.rounds.forEach(r => {
+      r.restIds = [...new Set((r.restIds || []).map(x => x === guestPid ? myPid : x))];
+      r.matches.forEach(m => {
+        m.teamA = (m.teamA || []).map(x => x === guestPid ? myPid : x);
+        m.teamB = (m.teamB || []).map(x => x === guestPid ? myPid : x);
+      });
+    });
+  });
+  state.players = state.players.filter(p => p.id !== guestPid);
+  saveState();
+  closeModal();
+  showToast('🎉 ¡Historial fusionado con tu cuenta!', 'success');
+  renderAll();
+}
+
+async function toggleMemberAdminRole(pid, nextRole) {
+  if (!isAdmin()) return;
+  const ag = getActiveGroup();
+  if (window.PadelCloud?.isEnabled() && window.PadelCloud?.isMultiGroupEnabled()) {
+    try {
+      await window.PadelCloud.setGroupMemberRole(ag.id, pid, nextRole);
+      showToast(nextRole === 'admin' ? '★ Nuevo Admin asignado en el grupo.' : 'Rol cambiado a Miembro.', 'success');
+      renderAll();
+    } catch (err) { showToast(err.message || 'No se pudo cambiar el rol.', 'error'); }
+    return;
+  }
+  const p = getPlayer(pid);
+  if (!p) return;
+  if (nextRole === 'member' && state.players.filter(x => x.isAdmin).length <= 1) {
+    return showToast('El grupo debe tener al menos un Administrador.', 'error');
+  }
+  p.isAdmin = nextRole === 'admin';
+  p.groupRole = nextRole;
+  saveState();
+  showToast(nextRole === 'admin' ? '★ Nuevo Admin asignado.' : 'Rol cambiado a Miembro.', 'success');
+  renderAll();
+}
+
+function confirmRemoveGroupMember(pid) {
+  const p = getPlayer(pid);
+  if (!p) return;
+  openModal(`
+    <h2>Quitar del grupo</h2>
+    <p class="text-sm muted">¿Quitar a <strong>${escapeHtml(p.name)}</strong> de <strong>${escapeHtml(getActiveGroup()?.name || 'este grupo')}</strong>? Sus resultados históricos se conservarán en los torneos jugados.</p>
+    <div class="row" style="justify-content:flex-end">
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">Cancelar</button>
+      <button type="button" class="btn btn-danger btn-sm" onclick="executeRemoveGroupMember('${pid}')">Quitar</button>
+    </div>
+  `, true);
+}
+
+async function executeRemoveGroupMember(pid) {
+  const ag = getActiveGroup();
+  if (window.PadelCloud?.isEnabled() && window.PadelCloud?.isMultiGroupEnabled()) {
+    try {
+      await window.PadelCloud.removeGroupMember(ag.id, pid);
+      closeModal();
+      showToast('Jugador quitado del grupo.', 'info');
+      renderAll();
+    } catch (err) { showToast(err.message || 'No se pudo quitar al jugador.', 'error'); }
+    return;
+  }
+  state.players = state.players.filter(x => x.id !== pid);
+  saveState();
+  closeModal();
+  showToast('Jugador quitado del grupo.', 'info');
+  renderAll();
+}
+
+async function regenerateGroupInviteCode() {
+  if (!isAdmin()) return;
+  const ag = getActiveGroup();
+  if (!ag) return;
+  if (window.PadelCloud?.isEnabled() && window.PadelCloud?.isMultiGroupEnabled()) {
+    try {
+      const code = await window.PadelCloud.regenerateInviteCode(ag.id);
+      showToast(`Nuevo código generado: ${code}`, 'success');
+      renderAll();
+    } catch (err) { showToast(err.message || 'No se pudo regenerar el código.', 'error'); }
+    return;
+  }
+  const newCode = generateLocalInviteCode();
+  ag.inviteCode = newCode;
+  saveState();
+  showToast(`Nuevo código generado: ${newCode}`, 'success');
+  renderAll();
+}
+
+async function copyMigrationSql() {
+  try {
+    const res = await fetch('./supabase-groups-migration.sql?v=19');
+    if (!res.ok) throw new Error('No se pudo cargar el archivo SQL');
+    const sql = await res.text();
+    await navigator.clipboard.writeText(sql);
+    showToast('📋 SQL copiado. Pégalo en Supabase → SQL Editor → Run.', 'success');
+  } catch (err) {
+    showToast('Abre "Ver archivo SQL" y cópialo manualmente.', 'info');
+  }
 }
 
 function openInlineScore(tId, rNum, mId) {
@@ -1593,8 +2356,10 @@ function openPlayerModal(pid, edit = false) {
     `);
     return;
   }
+  const canClaim = isMultiGroupMode() && !!p.isGuest && isLoggedIn() && !!ui.auth.playerId && ui.auth.playerId !== p.id && !state?.isPublicSnapshot;
+  const canManageMember = isMultiGroupMode() && isAdmin() && (!ui.auth.playerId || ui.auth.playerId !== p.id);
   openModal(`
-    <div class="row between" style="align-items:flex-start"><div class="row" style="gap:12px">${renderAvatar(p,'avatar-xl')}<div><h2>${escapeHtml(p.name)} ${p.isAdmin?'★':''}</h2>${p.bio?`<div class="text-xs muted" style="margin-top:4px">${escapeHtml(p.bio)}</div>`:''}</div></div><button class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
+    <div class="row between" style="align-items:flex-start"><div class="row" style="gap:12px">${renderAvatar(p,'avatar-xl')}<div><h2>${escapeHtml(p.name)} ${p.isAdmin?'★':''}</h2>${p.isGuest?'<span class="guest-badge" style="margin-top:4px">Invitado sin cuenta</span>':''}${p.bio?`<div class="text-xs muted" style="margin-top:4px">${escapeHtml(p.bio)}</div>`:''}</div></div><button class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
     <div class="grid-kpis text-center">
       <div class="card card-pad" style="padding:10px"><div class="font-bold text-primary tabular-nums">${st.played ? `${st.ptsPct.toFixed(1)}%` : '—'}</div><div class="text-xs muted">% Puntos</div></div>
       <div class="card card-pad" style="padding:10px"><div class="font-bold tabular-nums">${st.titles}🏆</div><div class="text-xs muted">Títulos</div></div>
@@ -1602,7 +2367,19 @@ function openPlayerModal(pid, edit = false) {
       <div class="card card-pad" style="padding:10px"><div class="font-bold tabular-nums">${st.wins}G/${st.played}PJ</div><div class="text-xs muted">Partidos</div></div>
     </div>
     ${st.recentForm.length?`<div class="callout text-xs"><strong>Últimos partidos</strong><div class="row" style="gap:4px">${st.recentForm.map(f=>`<span class="form-pill form-${f}">${f}</span>`).join('')}</div></div>`:''}
-    ${editable?`<div class="row" style="justify-content:flex-end"><button class="btn btn-primary btn-sm" onclick="openPlayerModal('${p.id}',true)">📷 Editar perfil / foto</button></div>`:''}
+    ${canClaim ? `
+      <div class="callout callout-primary text-xs">
+        <span>¿Este perfil de invitado eres tú?</span>
+        <button class="btn btn-primary btn-sm" onclick="confirmClaimGuest('${p.id}')">🙋 Soy yo · Reclamar</button>
+      </div>
+    ` : ''}
+    <div class="row-wrap between">
+      <div class="row-wrap">
+        ${canManageMember && !p.isGuest ? `<button class="btn btn-outline btn-sm" onclick="toggleMemberAdminRole('${p.id}','${p.isAdmin?'member':'admin'}');closeModal()">${p.isAdmin?'Quitar Admin':'★ Hacer Admin'}</button>` : ''}
+        ${canManageMember ? `<button class="btn btn-outline-danger btn-sm" onclick="confirmRemoveGroupMember('${p.id}')">Quitar del grupo</button>` : ''}
+      </div>
+      ${editable?`<button class="btn btn-primary btn-sm" onclick="openPlayerModal('${p.id}',true)">📷 Editar perfil / foto</button>`:''}
+    </div>
   `);
 }
 
@@ -2020,30 +2797,93 @@ async function savePlayerProfile(e, pid) {
 }
 
 function openAddPlayerModal() {
-  if (!isAdmin()) return;
+  if (!canAddGuest()) return;
+  const mg = isMultiGroupMode();
   openModal(`
-    <div class="row between"><h2>Agregar jugador</h2><button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
+    <div class="row between">
+      <div>
+        <h2>${mg ? 'Agregar invitado rápido' : 'Agregar jugador'}</h2>
+        ${mg ? '<div class="text-xs muted">Solo escribe su nombre · luego podrá reclamar este perfil si crea cuenta</div>' : ''}
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">✕</button>
+    </div>
     <form onsubmit="submitNewPlayer(event)" class="stack">
       <label class="field">Nombre completo<input id="np-name" class="input" required autofocus placeholder="Ej: Juan Pérez"/></label>
-      ${!window.PadelCloud?.isEnabled()?`<label class="field">PIN personal (opcional)<input id="np-pin" class="input" inputmode="numeric" placeholder="Ej: 1234"/></label>`:''}
-      <button class="btn btn-primary btn-full" type="submit">Agregar</button>
+      ${!window.PadelCloud?.isEnabled() && !mg?`<label class="field">PIN personal (opcional)<input id="np-pin" class="input" inputmode="numeric" placeholder="Ej: 1234"/></label>`:''}
+      <button class="btn btn-primary btn-full" type="submit">${mg ? 'Agregar invitado' : 'Agregar'}</button>
     </form>
   `, true);
 }
 async function submitNewPlayer(e) {
-  e.preventDefault(); if (!isAdmin()) return;
+  e.preventDefault(); if (!canAddGuest()) return;
+  const name = (document.getElementById('np-name')?.value || '').trim();
+  if (name.length < 2) return showToast('Escribe un nombre válido.', 'error');
+  const mg = isMultiGroupMode();
   const newP = {
-    id: 'p'+Date.now(), name: document.getElementById('np-name').value.trim(), nickname: '',
+    id: 'p'+Date.now(), name, nickname: '',
     side: 'Indiferente', hand: 'Diestro', pin: document.getElementById('np-pin')?.value?.trim() || '',
-    isAdmin: false, colorIdx: state.players.length % AVATAR_PALETTES.length, photo: null, bio: '', joinedAt: new Date().toISOString().slice(0,10)
+    isAdmin: false, groupRole: 'member', isGuest: mg, hasAccount: !mg,
+    colorIdx: state.players.length % AVATAR_PALETTES.length, photo: null, bio: '', joinedAt: new Date().toISOString().slice(0,10)
   };
   if (window.PadelCloud?.isEnabled()) {
-    try { await window.PadelCloud.addProfile(newP); await refreshCloudState(); closeModal(); showToast('Jugador agregado.', 'success'); }
-    catch (err) { showToast(err.message, 'error'); }
+    try {
+      if (window.PadelCloud.isMultiGroupEnabled()) {
+        await window.PadelCloud.createGuestPlayer(getActiveGroup()?.id, name);
+      } else {
+        await window.PadelCloud.addProfile(newP);
+        await refreshCloudState();
+      }
+      closeModal(); showToast(mg ? `Invitado "${name}" agregado al grupo.` : 'Jugador agregado.', 'success');
+      renderAll();
+    } catch (err) { showToast(err.message, 'error'); }
     return;
   }
   state.players.push(newP);
-  saveState(); closeModal(); showToast('Jugador agregado.', 'success'); renderAll();
+  saveState(); closeModal(); showToast(mg ? `Invitado "${name}" agregado al grupo.` : 'Jugador agregado.', 'success'); renderAll();
+}
+
+async function quickAddGuestInTournament() {
+  if (!canAddGuest() || !ui.ntDraft) return;
+  syncNTName();
+  const inp = document.getElementById('nt-quick-guest');
+  const name = (inp?.value || '').trim();
+  if (name.length < 2) return showToast('Escribe el nombre del invitado.', 'error');
+
+  let addedId = null;
+  if (window.PadelCloud?.isEnabled() && window.PadelCloud?.isMultiGroupEnabled()) {
+    try {
+      const created = await window.PadelCloud.createGuestPlayer(getActiveGroup()?.id, name);
+      addedId = created?.id || null;
+    } catch (err) { return showToast(err.message || 'No se pudo agregar invitado.', 'error'); }
+  } else if (window.PadelCloud?.isEnabled()) {
+    try {
+      const newP = { name, nickname: '', side: 'Indiferente', hand: 'Diestro', bio: '', colorIdx: state.players.length % AVATAR_PALETTES.length };
+      await window.PadelCloud.addProfile(newP);
+      await refreshCloudState();
+      addedId = state.players.find(p => p.name.toLowerCase() === name.toLowerCase())?.id || null;
+    } catch (err) { return showToast(err.message || 'No se pudo agregar jugador.', 'error'); }
+  } else {
+    const newP = {
+      id: 'p' + Date.now() + Math.floor(Math.random() * 100),
+      name, nickname: '', side: 'Indiferente', hand: 'Diestro', pin: '',
+      isAdmin: false, groupRole: 'member', isGuest: true, hasAccount: false,
+      colorIdx: state.players.length % AVATAR_PALETTES.length, photo: null, bio: '', joinedAt: new Date().toISOString().slice(0, 10)
+    };
+    state.players.push(newP);
+    saveState();
+    addedId = newP.id;
+  }
+
+  if (addedId && !ui.ntDraft.playerIds.includes(addedId)) {
+    ui.ntDraft.playerIds.push(addedId);
+    const maxC = Math.max(1, Math.min(8, Math.floor(ui.ntDraft.playerIds.length / 4) || 1));
+    if (ui.ntDraft.courts < maxC && ui.ntDraft.playerIds.length % 4 === 0 && maxC <= 2) ui.ntDraft.courts = maxC;
+    if (ui.ntDraft.playerIds.length >= 4 && ui.ntDraft.rounds < 3) ui.ntDraft.rounds = ui.ntDraft.playerIds.length - 1;
+  }
+  showToast(`Invitado "${name}" agregado y seleccionado.`, 'success');
+  renderCreateTournamentModal();
+  const nextInp = document.getElementById('nt-quick-guest');
+  if (nextInp) nextInp.focus();
 }
 function confirmDeletePlayer(pid) {
   const p = getPlayer(pid);
@@ -2452,8 +3292,14 @@ function renderCreateTournamentModal() {
             <button type="button" class="btn btn-outline btn-sm" onclick="selectAllNTPlayers(false)">Limpiar</button>
           </div>
         </div>
+        ${canAddGuest() ? `
+          <div class="quick-guest-row">
+            <input id="nt-quick-guest" class="input" placeholder="¿Jugador nuevo? Escribe su nombre y toca +" onkeydown="if(event.key==='Enter'){event.preventDefault();quickAddGuestInTournament();}" />
+            <button type="button" class="btn btn-outline btn-sm" onclick="quickAddGuestInTournament()">+ Invitado</button>
+          </div>
+        ` : ''}
         ${state.players.length === 0 ? `
-          <div class="callout callout-warning text-xs">Aún no hay jugadores registrados. Agrega al menos 4 jugadores en la pestaña <strong>Jugadores</strong>.</div>
+          <div class="callout callout-warning text-xs">Aún no hay jugadores en este grupo. Escribe arriba el nombre de tus invitados rápidos para armar el torneo en segundos.</div>
         ` : `
           <div class="player-pick-grid">
             ${state.players.map(p => {
@@ -2463,6 +3309,7 @@ function renderCreateTournamentModal() {
                   ${renderAvatar(p, 'avatar-sm')}
                   <div class="min-w-0 flex-1">
                     <div class="text-xs font-bold truncate">${escapeHtml(p.name)}</div>
+                    ${p.isGuest ? '<div style="font-size:9.5px;color:var(--warning);font-weight:700">Invitado</div>' : ''}
                   </div>
                   <span class="player-pick-check">✓</span>
                 </button>
@@ -2917,7 +3764,8 @@ async function deleteTournament(tId) {
 async function saveSettings() {
   if (!isAdmin()) return;
   state.settings.clubName = document.getElementById('cfg-club').value.trim() || 'PádelClub';
-  state.settings.adminPin = document.getElementById('cfg-pin').value.trim() || '1234';
+  const pinEl = document.getElementById('cfg-pin');
+  if (pinEl) state.settings.adminPin = pinEl.value.trim() || '1234';
   state.settings.scoringMode = document.getElementById('cfg-scoring').value;
   state.settings.courtTheme = document.getElementById('cfg-theme').value;
   const c = document.getElementById('cfg-courts').value.split(',').map(x=>x.trim()).filter(Boolean);
@@ -2951,6 +3799,21 @@ async function refreshCloudState() {
     );
   } catch (err) { showToast('Error sincronizando: ' + err.message, 'error'); }
 }
+
+function parseUrlParamsForBoot() {
+  try {
+    const params = new URLSearchParams(window.location?.search || '');
+    const inv = (params.get('invite') || params.get('code') || '').trim().toUpperCase();
+    if (inv) setPendingInviteCode(inv);
+    else {
+      const saved = sessionStorage.getItem(INVITE_SESSION_KEY);
+      if (saved) ui.pendingInviteCode = saved;
+    }
+    const pubT = (params.get('t') || '').trim();
+    if (pubT) ui.publicTournamentId = pubT;
+  } catch {}
+}
+
 async function initCloudIfConfigured() {
   if (!window.PadelCloud) return;
   const ok = await window.PadelCloud.init(
@@ -2960,16 +3823,53 @@ async function initCloudIfConfigured() {
       if (cur) { ui.selectedTournamentId = cur.id; if (!ui.selectedRound) ui.selectedRound = getDefaultRoundIndex(cur); }
       renderAll();
     },
-    authObj => { ui.auth = authObj; renderAll(); }
+    authObj => { ui.auth = authObj; renderAll(); },
+    { publicTournamentId: ui.publicTournamentId }
   );
-  if (ok) showToast('☁️ Conectado en vivo a Supabase.', 'success');
+  if (ok) {
+    if (ui.pendingInviteCode && window.PadelCloud.isMultiGroupEnabled()) {
+      try {
+        const preview = await window.PadelCloud.getGroupPreviewByCode(ui.pendingInviteCode);
+        ui.pendingInvitePreview = preview;
+        renderAll();
+        if (preview && isLoggedIn() && !(state.groups || []).some(g => g.id === preview.id)) {
+          openInviteWelcomeModal(preview);
+        } else if (preview && (state.groups || []).some(g => g.id === preview.id)) {
+          clearPendingInvite();
+          await switchGroup(preview.id);
+        }
+      } catch {}
+    }
+    showToast('☁️ Conectado en vivo a Supabase.', 'success');
+  }
 }
 
-function openShareModal() {
+function getBaseAppUrl() {
+  try {
+    const u = new URL(location.href);
+    return u.origin + u.pathname;
+  } catch {
+    return location.href.split('?')[0];
+  }
+}
+
+function openShareModal(tab) {
+  const ag = getActiveGroup();
+  const hasInvite = isMultiGroupMode() && !!ag?.inviteCode && !state?.isPublicSnapshot;
+  const activeTab = hasInvite ? (tab === 'tournament' ? 'tournament' : 'invite') : 'tournament';
+
+  const baseUrl = getBaseAppUrl();
+  const inviteUrl = hasInvite ? `${baseUrl}?invite=${encodeURIComponent(ag.inviteCode)}` : baseUrl;
+  const inviteWaText = hasInvite
+    ? `🎾 ¡Únete a mi grupo *${ag.name}* en PádelClub!\n\n🎟️ Código: *${ag.inviteCode}*\n🔗 Entra directo aquí: ${inviteUrl}`
+    : '';
+
   const t = getTournament(ui.selectedTournamentId);
   const rd = t?.rounds.find(r=>r.number===ui.selectedRound) || t?.rounds[0];
   const st = t ? computeTournamentStandings(t,'points').slice(0,5) : [];
   const dur = t ? getTournamentDurationInfo(t) : null;
+  const tUrl = (t && window.PadelCloud?.isEnabled() && window.PadelCloud?.isMultiGroupEnabled()) ? `${baseUrl}?t=${encodeURIComponent(t.id)}` : baseUrl;
+
   let txt = t ? `🎾 *${t.name}* (${t.format} · ${t.pointsPerMatch} pts)\n` : '🎾 *PádelClub*\n';
   if (t?.location) txt += `📍 Lugar: ${t.location}\n`;
   if (dur?.openedAtIso) txt += `🟢 Inicio: ${formatDateTime(dur.openedAtIso)}\n`;
@@ -2987,16 +3887,40 @@ function openShareModal() {
     txt += `\n🏆 *Top 5:*\n`;
     st.forEach(r => txt += `${r.rank<=3?['🥇','🥈','🥉'][r.rank-1]:r.rank+'.'} ${getPlayer(r.playerId)?.name} — ${r.pointsFor} pts\n`);
   }
-  txt += `\n🔗 ${location.href}`;
+  txt += `\n🔗 ${tUrl}`;
+
   openModal(`
-    <div class="row between"><h2>Compartir con amigos</h2><button class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
-    <textarea id="wa-txt" class="textarea" rows="10" readonly>${escapeHtml(txt)}</textarea>
-    <div class="grid-2">
-      <button class="btn btn-primary" onclick="navigator.clipboard?.writeText(document.getElementById('wa-txt').value);showToast('¡Copiado para WhatsApp!','success')">Copiar resumen</button>
-      <a class="btn btn-success" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">Abrir WhatsApp ↗</a>
+    <div class="row between">
+      <h2>${activeTab === 'invite' ? 'Invitar al grupo' : 'Compartir torneo'}</h2>
+      <button class="btn btn-outline btn-sm" onclick="closeModal()">✕</button>
     </div>
-    <div class="text-xs muted">Comparte este enlace directo por WhatsApp para que todos entren desde su celular.</div>
-  `);
+    ${hasInvite ? `
+      <div class="grid-2">
+        <button class="btn ${activeTab==='invite'?'btn-primary':'btn-outline'} btn-sm" onclick="openShareModal('invite')">🔗 Invitar al grupo</button>
+        <button class="btn ${activeTab==='tournament'?'btn-primary':'btn-outline'} btn-sm" onclick="openShareModal('tournament')">📲 Resumen torneo</button>
+      </div>
+    ` : ''}
+    ${activeTab === 'invite' ? `
+      <div class="invite-code-box">
+        <div class="text-xs" style="opacity:0.85">CÓDIGO DE INVITACIÓN · ${escapeHtml(ag.name.toUpperCase())}</div>
+        <div class="invite-code-chars">${escapeHtml(ag.inviteCode)}</div>
+        <div class="text-xs" style="opacity:0.85">Quien abra este enlace entrará directamente a este grupo privado.</div>
+      </div>
+      <input id="invite-link-inp" class="input text-xs" readonly value="${escapeAttr(inviteUrl)}" onclick="this.select()" />
+      <div class="grid-2">
+        <button class="btn btn-primary" onclick="navigator.clipboard?.writeText(document.getElementById('invite-link-inp').value);showToast('¡Link de invitación copiado!','success')">📋 Copiar link</button>
+        <a class="btn btn-success" href="https://wa.me/?text=${encodeURIComponent(inviteWaText)}" target="_blank" rel="noopener">WhatsApp ↗</a>
+      </div>
+      ${isAdmin() ? `<div class="row between"><span class="text-xs muted">¿Se filtró el enlace?</span><button class="btn btn-outline btn-sm" onclick="regenerateGroupInviteCode().then(()=>openShareModal('invite'))">↻ Regenerar código</button></div>` : ''}
+    ` : `
+      <textarea id="wa-txt" class="textarea" rows="10" readonly>${escapeHtml(txt)}</textarea>
+      <div class="grid-2">
+        <button class="btn btn-primary" onclick="navigator.clipboard?.writeText(document.getElementById('wa-txt').value);showToast('¡Copiado para WhatsApp!','success')">Copiar resumen</button>
+        <a class="btn btn-success" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">Abrir WhatsApp ↗</a>
+      </div>
+      <div class="text-xs muted">Comparte este enlace directo por WhatsApp para que vean el torneo en vivo desde su celular.</div>
+    `}
+  `, activeTab === 'invite');
 }
 
 function exportBackupJSON() {
@@ -3017,7 +3941,7 @@ function importBackupJSON(e) {
   };
   r.readAsText(f);
 }
-function confirmResetDemo() { openModal(`<h2>Restaurar datos demo</h2><p class="text-sm muted">Reemplazará los datos actuales.</p><div class="row" style="justify-content:flex-end"><button class="btn btn-outline btn-sm" onclick="closeModal()">Cancelar</button><button class="btn btn-danger btn-sm" onclick="state=generateSeedState();saveState();ui.selectedTournamentId=state.tournaments[0].id;ui.selectedRound=getDefaultRoundIndex(state.tournaments[0]);closeModal();renderAll();showToast('Datos restaurados.','info')">Restaurar</button></div>`, true); }
+function confirmResetDemo() { openModal(`<h2>Restaurar datos demo</h2><p class="text-sm muted">Reemplazará los datos locales actuales.</p><div class="row" style="justify-content:flex-end"><button class="btn btn-outline btn-sm" onclick="closeModal()">Cancelar</button><button class="btn btn-danger btn-sm" onclick="localGroupsStore=buildLocalStoreFromSingleState(generateSeedState());localStorage.setItem(GROUPS_STORAGE_KEY,JSON.stringify(localGroupsStore));state=projectLocalActiveGroup(localGroupsStore);ui.selectedTournamentId=state.tournaments[0]?.id||null;ui.selectedRound=state.tournaments[0]?getDefaultRoundIndex(state.tournaments[0]):1;closeModal();renderAll();showToast('Datos restaurados.','info')">Restaurar</button></div>`, true); }
 
 // DISABLE ZOOM (iOS Safari, Android Chrome y escritorio — capture phase)
 (function disableZoom() {
@@ -3071,6 +3995,7 @@ function confirmResetDemo() { openModal(`<h2>Restaurar datos demo</h2><p class="
 })();
 
 // INIT
+parseUrlParamsForBoot();
 try { applyTheme(localStorage.getItem(THEME_KEY) || 'dark'); } catch { applyTheme('dark'); }
 state = loadState();
 const initT = state.tournaments.find(t => t.status === 'active') || state.tournaments[0];

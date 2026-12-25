@@ -1012,6 +1012,158 @@ tbody tr.clickable:hover { background: var(--secondary); }
 }
 .hero-select option { background: #141b33; color: #f8fafc; }
 
+/* ============================================================
+   MULTI-GROUP / COMMUNITIES UI
+   ============================================================ */
+.group-bar-wrap {
+  border-bottom: 1px solid var(--border);
+  background: rgba(15, 23, 46, 0.55);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+:root:not([data-theme="dark"]) .group-bar-wrap {
+  background: rgba(255, 255, 255, 0.72);
+}
+.group-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 44px; padding: 6px 14px;
+}
+.group-switcher-btn {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%;
+  padding: 5px 11px 5px 9px; border-radius: var(--radius-full);
+  background: var(--secondary); border: 1px solid var(--border);
+  color: var(--foreground); font-size: 12.5px; font-weight: 800;
+  transition: border-color 0.15s, background 0.15s, transform 0.1s;
+}
+.group-switcher-btn:hover { border-color: var(--accent); }
+.group-switcher-btn:active { transform: scale(0.98); }
+.group-switcher-dot {
+  width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0;
+  background: var(--accent); box-shadow: 0 0 8px rgba(56, 189, 248, 0.65);
+}
+:root:not([data-theme="dark"]) .group-switcher-dot {
+  background: var(--primary); box-shadow: 0 0 6px rgba(234, 88, 12, 0.45);
+}
+.group-switcher-name {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  max-width: 190px;
+}
+@media (min-width: 520px) { .group-switcher-name { max-width: 300px; } }
+.group-switcher-caret {
+  font-size: 10px; opacity: 0.7; flex-shrink: 0;
+}
+.group-bar-actions {
+  display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+}
+.group-bar-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 10px; border-radius: var(--radius-full);
+  background: var(--accent-soft); color: var(--accent);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  font-size: 11.5px; font-weight: 800; white-space: nowrap;
+  transition: opacity 0.15s, transform 0.1s;
+}
+:root:not([data-theme="dark"]) .group-bar-pill {
+  background: var(--primary-soft); color: var(--primary);
+  border-color: rgba(234, 88, 12, 0.22);
+}
+.group-bar-pill:active { transform: scale(0.96); }
+
+/* Groups List Modal */
+.group-list { display: flex; flex-direction: column; gap: 8px; }
+.group-card {
+  width: 100%; text-align: left;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 12px 14px; border-radius: var(--radius-md);
+  background: var(--secondary); border: 1.5px solid var(--border);
+  color: var(--foreground); transition: border-color 0.15s, background 0.15s, transform 0.1s;
+}
+.group-card:hover { border-color: var(--accent); }
+.group-card:active { transform: scale(0.99); }
+.group-card.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+:root:not([data-theme="dark"]) .group-card.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+.group-card-title { font-weight: 800; font-size: 14px; line-height: 1.2; }
+.group-card-meta { font-size: 12px; color: var(--muted-foreground); margin-top: 2px; }
+
+/* Invite Code Box */
+.invite-code-box {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 16px; border-radius: var(--radius-md);
+  background: var(--hero-grad); color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.18); text-align: center;
+}
+.invite-code-chars {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 28px; font-weight: 900; letter-spacing: 0.22em;
+  padding-left: 0.22em; color: #ffffff;
+  text-shadow: 0 2px 12px rgba(56, 189, 248, 0.35);
+}
+.invite-code-input {
+  text-transform: uppercase; text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 20px; font-weight: 900; letter-spacing: 0.2em;
+}
+
+/* Quick Guest Row & Guest Badge */
+.guest-badge {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 1.5px 7px; border-radius: var(--radius-full);
+  font-size: 10px; font-weight: 800; letter-spacing: 0.02em;
+  background: rgba(245, 158, 11, 0.16); color: var(--warning);
+  border: 1px solid rgba(245, 158, 11, 0.32);
+}
+.quick-guest-row {
+  display: flex; align-items: center; gap: 6px;
+  margin-bottom: 4px;
+}
+.quick-guest-row .input { flex: 1; padding: 8px 11px; font-size: 13px; }
+
+/* Welcome / Onboarding Hub */
+.welcome-hub {
+  max-width: 560px; margin: 12px auto 0;
+  display: flex; flex-direction: column; gap: 16px;
+}
+.hub-option-grid {
+  display: grid; grid-template-columns: 1fr; gap: 12px;
+}
+@media (min-width: 540px) { .hub-option-grid { grid-template-columns: 1fr 1fr; } }
+.hub-option-card {
+  text-align: left; padding: 18px 16px; border-radius: var(--radius-lg);
+  background: var(--card); border: 1.5px solid var(--border);
+  display: flex; flex-direction: column; gap: 8px;
+  transition: border-color 0.16s, transform 0.12s, box-shadow 0.16s;
+  color: var(--foreground);
+}
+.hub-option-card:hover { border-color: var(--accent); box-shadow: var(--shadow); }
+.hub-option-card:active { transform: scale(0.98); }
+.hub-option-card.primary-opt {
+  background: var(--hero-grad); color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+.hub-option-card.primary-opt .muted { color: rgba(248, 250, 252, 0.8); }
+.hub-option-icon { font-size: 26px; line-height: 1; }
+.hub-option-title { font-size: 15.5px; font-weight: 900; }
+
+/* Group Members Management in Admin */
+.member-manage-list { display: flex; flex-direction: column; gap: 8px; }
+.member-manage-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 11px; border-radius: var(--radius-sm);
+  background: var(--secondary); border: 1px solid var(--border);
+}
+.migration-card {
+  background: var(--hero-grad); color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+.migration-card .muted { color: rgba(248, 250, 252, 0.82); }
+
+
 
 
 

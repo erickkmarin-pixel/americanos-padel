@@ -43,7 +43,8 @@ let ui = {
   inlineScore: null,
   pendingInviteCode: null,
   pendingInvitePreview: null,
-  publicTournamentId: null
+  publicTournamentId: null,
+  isBootingCloud: false
 };
 
 // ============================================================
@@ -711,7 +712,7 @@ function renderGroupBar() {
   }
 
   const ag = getActiveGroup();
-  if (!isMultiGroupMode() || !ag || state?.needsAuth || state?.needsGroup) {
+  if (ui.isBootingCloud || !isMultiGroupMode() || !ag || state?.needsAuth || state?.needsGroup) {
     wrap.classList.add('hidden');
     wrap.innerHTML = '';
     if (brandSub) brandSub.textContent = 'Americano & Mexicano';
@@ -815,33 +816,65 @@ function renderNoGroupHubView() {
   `;
 }
 
+function renderBootSplashView() {
+  return `
+    <div class="boot-splash">
+      <div class="boot-splash-logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"></circle>
+          <path d="M3.6 9c3.6 1.5 7 4.9 8.5 8.5"></path>
+          <path d="M11.9 3.5c1.5 3.6 4.9 7 8.5 8.5"></path>
+        </svg>
+      </div>
+      <div class="boot-spinner" aria-label="Cargando"></div>
+      <div class="text-sm muted font-semibold">Cargando PádelClub...</div>
+    </div>
+  `;
+}
+
 function renderNav() {
-  const hideNav = !!(state?.needsAuth || state?.needsGroup);
+  const booting = !!ui.isBootingCloud;
+  const hideNav = booting || !!(state?.needsAuth || state?.needsGroup);
   const dNav = document.getElementById('desktop-nav');
   const mNav = document.getElementById('mobile-nav');
   const bWrap = document.getElementById('bottom-nav-wrap');
+  const shareBtn = document.getElementById('share-btn');
+  const rb = document.getElementById('role-btn');
+
   if (hideNav) {
     if (dNav) dNav.innerHTML = '';
     if (mNav) mNav.innerHTML = '';
     if (bWrap) bWrap.classList.add('hidden');
+    if (shareBtn) shareBtn.classList.add('hidden');
   } else {
     const desktopHtml = TABS.map(t => `<button class="nav-btn ${ui.tab===t.id?'active':''}" onclick="navigate('${t.id}')"><span class="nav-icon">${renderNavIcon(t, 16, 'd')}</span><span>${t.label}</span></button>`).join('');
     const mobileHtml = TABS.map(t => `<button class="bottom-nav-btn ${ui.tab===t.id?'active':''}" onclick="navigate('${t.id}')"><span class="bnav-icon">${renderNavIcon(t, 20, 'm')}</span><span class="bnav-label">${t.label}</span></button>`).join('');
     if (dNav) dNav.innerHTML = desktopHtml;
     if (mNav) mNav.innerHTML = mobileHtml;
     if (bWrap) bWrap.classList.remove('hidden');
+    if (shareBtn) shareBtn.classList.remove('hidden');
   }
   renderGroupBar();
-  const rb = document.getElementById('role-btn');
-  if (isAdmin()) { rb.className = 'btn btn-warning-outline btn-sm'; rb.textContent = '★ Admin'; }
-  else if (isPlayerLogged()) { const p = getPlayer(ui.auth.playerId); rb.className = 'btn btn-success-outline btn-sm'; rb.textContent = '★ ' + getShortPlayerName(p); }
-  else if (isLoggedIn()) { rb.className = 'btn btn-success-outline btn-sm'; rb.textContent = '👤 Cuenta'; }
-  else { rb.className = 'btn btn-primary btn-sm'; rb.textContent = 'Entrar'; }
+  if (rb) {
+    if (booting) {
+      rb.classList.add('hidden');
+    } else {
+      rb.classList.remove('hidden');
+      if (isAdmin()) { rb.className = 'btn btn-warning-outline btn-sm'; rb.textContent = '★ Admin'; }
+      else if (isPlayerLogged()) { const p = getPlayer(ui.auth.playerId); rb.className = 'btn btn-success-outline btn-sm'; rb.textContent = '★ ' + getShortPlayerName(p); }
+      else if (isLoggedIn()) { rb.className = 'btn btn-success-outline btn-sm'; rb.textContent = '👤 Cuenta'; }
+      else { rb.className = 'btn btn-primary btn-sm'; rb.textContent = 'Entrar'; }
+    }
+  }
 }
 
 function renderAll() {
   renderNav();
   const main = document.getElementById('main-content');
+  if (ui.isBootingCloud) {
+    main.innerHTML = renderBootSplashView();
+    return;
+  }
   if (state?.needsAuth) {
     main.innerHTML = renderWelcomeHubView();
     return;
@@ -1636,26 +1669,24 @@ function renderAdminView() {
       <section class="card card-pad stack">
         <div class="row between">
           <div>
-            <h2>Sincronización en vivo (Supabase)</h2>
-            <div class="text-xs muted">${cloud ? (window.PadelCloud?.isMultiGroupEnabled() ? '☁️ Conectado en tiempo real a Supabase (Modo Multi-Grupos activo).' : '☁️ Conectado en tiempo real a Supabase (Modo Club Único · ejecuta el SQL arriba para activar Multi-Grupos).') : 'Modo local activo. Conecta tu proyecto Supabase para sincronizar entre celulares y aplicar roles RLS en servidor.'}</div>
+            <h2>Sincronización en tiempo real</h2>
+            <div class="text-xs muted">${cloud ? 'Todos los cambios de marcadores, canchas y ranking se actualizan al instante en los celulares del grupo.' : 'Modo sin conexión activo. Los datos se guardan solo en este dispositivo.'}</div>
           </div>
-          <span class="badge ${cloud ? 'badge-success' : 'badge-muted'}">${cloud ? '● En vivo' : 'Local'}</span>
+          <span class="badge ${cloud ? 'badge-success' : 'badge-muted'}">${cloud ? '● En línea' : 'Local'}</span>
         </div>
         ${!cloud ? `
           <form onsubmit="saveSupabaseOverride(event)" class="stack">
             <div class="grid-2">
-              <label class="field">Supabase Project URL<input id="sb-url" class="input" type="url" placeholder="https://xxxx.supabase.co" value="${escapeAttr(window.PadelCloud?.getConfig()?.url || '')}" required /></label>
-              <label class="field">Supabase Anon Key (pública)<input id="sb-key" class="input" type="text" placeholder="eyJhbGciOi..." value="${escapeAttr(window.PadelCloud?.getConfig()?.anonKey || '')}" required /></label>
+              <label class="field">Servidor URL<input id="sb-url" class="input" type="url" placeholder="https://xxxx.supabase.co" value="${escapeAttr(window.PadelCloud?.getConfig()?.url || '')}" required /></label>
+              <label class="field">Clave pública<input id="sb-key" class="input" type="text" placeholder="eyJhbGciOi..." value="${escapeAttr(window.PadelCloud?.getConfig()?.anonKey || '')}" required /></label>
             </div>
             <div class="row-wrap">
-              <button class="btn btn-primary btn-sm" type="submit">Conectar Supabase</button>
-              <span class="text-xs muted">Asegúrate de haber ejecutado <code>supabase-schema.sql</code> y <code>supabase-groups-migration.sql</code>.</span>
+              <button class="btn btn-primary btn-sm" type="submit">Conectar</button>
             </div>
           </form>
         ` : `
           <div class="row-wrap">
-            <button class="btn btn-outline btn-sm" onclick="refreshCloudState()">↻ Sincronizar ahora</button>
-            <button class="btn btn-outline-danger btn-sm" onclick="disconnectSupabaseOverride()">Desconectar override local</button>
+            <button class="btn btn-outline btn-sm" onclick="refreshCloudState()">↻ Actualizar datos</button>
           </div>
         `}
       </section>
@@ -2943,7 +2974,7 @@ async function savePlayerProfile(e, pid) {
   p.bio = document.getElementById('ep-bio').value.trim();
   const pinEl = document.getElementById('ep-pin'); if (pinEl) p.pin = pinEl.value.trim();
   if (window.PadelCloud?.isEnabled()) {
-    try { await window.PadelCloud.updateProfile(pid, p); await refreshCloudState(); showToast('Perfil guardado en la nube.', 'success'); openPlayerModal(pid, false); }
+    try { await window.PadelCloud.updateProfile(pid, p); await refreshCloudState(); showToast('Perfil guardado.', 'success'); openPlayerModal(pid, false); }
     catch (err) { showToast(err.message, 'error'); }
     return;
   }
@@ -3925,7 +3956,7 @@ async function saveSettings() {
   const c = document.getElementById('cfg-courts').value.split(',').map(x=>x.trim()).filter(Boolean);
   if (c.length) state.settings.defaultCourts = c;
   if (window.PadelCloud?.isEnabled()) {
-    try { await window.PadelCloud.saveSettings(state.settings); await refreshCloudState(); showToast('Configuración guardada en la nube.', 'success'); }
+    try { await window.PadelCloud.saveSettings(state.settings); await refreshCloudState(); showToast('Configuración guardada.', 'success'); }
     catch (err) { showToast(err.message, 'error'); }
     return;
   }
@@ -3937,7 +3968,7 @@ function saveSupabaseOverride(e) {
   const url = document.getElementById('sb-url').value.trim();
   const anonKey = document.getElementById('sb-key').value.trim();
   try { localStorage.setItem('padelclub_supabase_override', JSON.stringify({ url, anonKey })); } catch {}
-  showToast('Conectando con Supabase...', 'info');
+  showToast('Conectando...', 'info');
   initCloudIfConfigured();
 }
 function disconnectSupabaseOverride() {
@@ -3952,6 +3983,13 @@ async function refreshCloudState() {
       authObj => { ui.auth = authObj; renderAll(); }
     );
   } catch (err) { showToast('Error sincronizando: ' + err.message, 'error'); }
+}
+
+function hasCloudConfig() {
+  try {
+    const cfg = window.PadelCloud?.getConfig?.();
+    return !!(cfg && cfg.url && cfg.anonKey && typeof window.supabase !== 'undefined');
+  } catch { return false; }
 }
 
 function parseUrlParamsForBoot() {
@@ -3969,15 +4007,21 @@ function parseUrlParamsForBoot() {
 }
 
 async function initCloudIfConfigured() {
-  if (!window.PadelCloud) return;
+  if (!window.PadelCloud) {
+    if (ui.isBootingCloud) { ui.isBootingCloud = false; state = loadState(); renderAll(); }
+    return;
+  }
   const ok = await window.PadelCloud.init(
     cloudState => {
       state = cloudState;
       const cur = state.tournaments.find(t => t.id === ui.selectedTournamentId) || state.tournaments.find(t => t.status === 'active') || state.tournaments[0];
       if (cur) { ui.selectedTournamentId = cur.id; if (!ui.selectedRound) ui.selectedRound = getDefaultRoundIndex(cur); }
-      renderAll();
+      if (!ui.isBootingCloud) renderAll();
     },
-    authObj => { ui.auth = authObj; renderAll(); },
+    authObj => {
+      ui.auth = authObj;
+      if (!ui.isBootingCloud) renderAll();
+    },
     { publicTournamentId: ui.publicTournamentId }
   );
   if (ok) {
@@ -3985,16 +4029,23 @@ async function initCloudIfConfigured() {
       try {
         const preview = await window.PadelCloud.getGroupPreviewByCode(ui.pendingInviteCode);
         ui.pendingInvitePreview = preview;
-        renderAll();
-        if (preview && isLoggedIn() && !(state.groups || []).some(g => g.id === preview.id)) {
-          openInviteWelcomeModal(preview);
-        } else if (preview && (state.groups || []).some(g => g.id === preview.id)) {
+        if (preview && isLoggedIn() && (state.groups || []).some(g => g.id === preview.id)) {
           clearPendingInvite();
           await switchGroup(preview.id);
         }
       } catch {}
     }
-    showToast('☁️ Conectado en vivo a Supabase.', 'success');
+    ui.isBootingCloud = false;
+    renderAll();
+    if (ui.pendingInvitePreview && isLoggedIn() && !(state.groups || []).some(g => g.id === ui.pendingInvitePreview.id)) {
+      openInviteWelcomeModal(ui.pendingInvitePreview);
+    }
+  } else if (ui.isBootingCloud) {
+    ui.isBootingCloud = false;
+    state = loadState();
+    const initT = state.tournaments.find(t => t.status === 'active') || state.tournaments[0];
+    if (initT) { ui.selectedTournamentId = initT.id; ui.selectedRound = getDefaultRoundIndex(initT); }
+    renderAll();
   }
 }
 
@@ -4151,9 +4202,22 @@ function confirmResetDemo() { openModal(`<h2>Restaurar datos demo</h2><p class="
 // INIT
 parseUrlParamsForBoot();
 try { applyTheme(localStorage.getItem(THEME_KEY) || 'dark'); } catch { applyTheme('dark'); }
-state = loadState();
-const initT = state.tournaments.find(t => t.status === 'active') || state.tournaments[0];
-if (initT) { ui.selectedTournamentId = initT.id; ui.selectedRound = getDefaultRoundIndex(initT); }
+if (hasCloudConfig()) {
+  ui.isBootingCloud = true;
+  state = {
+    multiGroup: true,
+    groups: [],
+    activeGroup: null,
+    settings: { clubName: 'PádelClub', adminPin: '', scoringMode: 'approval', courtTheme: 'sunset', defaultCourts: [] },
+    players: [],
+    historicalPlayers: [],
+    tournaments: []
+  };
+} else {
+  state = loadState();
+  const initT = state.tournaments.find(t => t.status === 'active') || state.tournaments[0];
+  if (initT) { ui.selectedTournamentId = initT.id; ui.selectedRound = getDefaultRoundIndex(initT); }
+}
 ensureGlobalFileInputs();
 ensureDurationTicker();
 renderAll();

@@ -1200,6 +1200,32 @@ tbody tr.clickable:hover { background: var(--secondary); }
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
 }
 
+/* Boot Loading Splash (eliminates demo flash when Cloud is configured) */
+.boot-splash {
+  min-height: 58vh;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; text-align: center; padding: 32px 16px;
+}
+.boot-splash-logo {
+  width: 58px; height: 58px; border-radius: 18px;
+  background: var(--primary-grad); color: #ffffff;
+  display: grid; place-items: center;
+  box-shadow: 0 12px 30px -6px rgba(255, 90, 54, 0.52);
+  animation: bootPulse 1.5s ease-in-out infinite;
+}
+.boot-spinner {
+  width: 24px; height: 24px; border-radius: 999px;
+  border: 2.5px solid var(--border);
+  border-top-color: var(--accent);
+  animation: bootSpin 0.75s linear infinite;
+}
+@keyframes bootSpin { to { transform: rotate(360deg); } }
+@keyframes bootPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.05); opacity: 0.92; }
+}
+
+
 
 
 

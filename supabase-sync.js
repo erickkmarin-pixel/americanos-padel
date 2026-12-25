@@ -551,6 +551,23 @@ window.PadelCloud = (function () {
     await pullAll();
   }
 
+  async function leaveGroup(groupId) {
+    const gid = groupId || activeGroupId;
+    if (!currentProfile?.id) throw new Error('Perfil no cargado. Intenta recargar.');
+    const { error } = await client.rpc('remove_group_member', { p_group_id: gid, p_profile_id: currentProfile.id });
+    if (error) throw error;
+    if (gid === activeGroupId) saveActiveGroupId(null);
+    await pullAll();
+  }
+
+  async function deleteGroup(groupId) {
+    const gid = groupId || activeGroupId;
+    const { error } = await client.rpc('delete_group', { p_group_id: gid });
+    if (error) throw error;
+    if (gid === activeGroupId) saveActiveGroupId(null);
+    await pullAll();
+  }
+
   async function regenerateInviteCode(groupId) {
     const gid = groupId || activeGroupId;
     const { data, error } = await client.rpc('regenerate_group_invite_code', { p_group_id: gid });
@@ -776,6 +793,8 @@ window.PadelCloud = (function () {
     claimGuestProfile,
     setGroupMemberRole,
     removeGroupMember,
+    leaveGroup,
+    deleteGroup,
     regenerateInviteCode,
     signUp,
     signIn,

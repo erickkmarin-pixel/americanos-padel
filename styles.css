@@ -1163,6 +1163,44 @@ tbody tr.clickable:hover { background: var(--secondary); }
 }
 .migration-card .muted { color: rgba(248, 250, 252, 0.82); }
 
+/* Collapsible Permission Matrix Accordion */
+.perm-accordion { overflow: hidden; }
+.perm-summary {
+  list-style: none; cursor: pointer;
+  padding: 13px 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  user-select: none;
+  transition: background 0.15s;
+}
+.perm-summary::-webkit-details-marker { display: none; }
+.perm-summary:hover { background: rgba(128, 145, 190, 0.06); }
+.perm-chevron {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: var(--radius-full);
+  background: var(--secondary); border: 1px solid var(--border);
+  color: var(--muted-foreground); flex-shrink: 0;
+  transition: transform 0.2s ease, color 0.15s, border-color 0.15s;
+}
+.perm-accordion[open] .perm-chevron {
+  transform: rotate(180deg);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.perm-accordion[open] .perm-summary {
+  border-bottom: 1px solid var(--border);
+}
+
+/* Group Danger / Leave Zone */
+.group-danger-card {
+  border-color: rgba(239, 68, 68, 0.28);
+}
+.group-modal-footer {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+
+
 
 
 

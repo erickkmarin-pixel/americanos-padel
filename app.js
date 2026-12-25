@@ -1544,22 +1544,32 @@ function renderAdminView() {
         </section>
       ` : ''}
 
-      <section class="card table-wrap">
-        <div class="card-header"><h2>Matriz de Permisos ${mg ? 'del Grupo' : ''}</h2></div>
-        <table>
-          <thead><tr><th>Acción</th><th class="text-center">Espectador</th><th class="text-center">Miembro</th><th class="text-center text-warning">Admin ${mg ? 'del Grupo' : ''}</th></tr></thead>
-          <tbody>
-            <tr><td>Ver canchas, ranking y perfiles</td><td class="text-center">${mg ? 'Solo link' : '✓'}</td><td class="text-center">✓</td><td class="text-center text-success font-bold">✓</td></tr>
-            <tr><td>Subir foto y editar su propio perfil</td><td class="text-center">—</td><td class="text-center">✓</td><td class="text-center text-success font-bold">✓</td></tr>
-            <tr><td>Crear nuevos grupos (ej. viaje / club)</td><td class="text-center">—</td><td class="text-center">✓ (Admin ahí)</td><td class="text-center text-success font-bold">✓</td></tr>
-            <tr><td>Agregar invitados rápidos y crear torneos</td><td class="text-center">—</td><td class="text-center">✓</td><td class="text-center text-success font-bold">✓</td></tr>
-            <tr><td>Cargar marcador de su partido</td><td class="text-center">—</td><td class="text-center">${s.scoringMode==='admin'?'—':s.scoringMode==='open'?'✓':'⏳ Aprobación'}</td><td class="text-center text-success font-bold">✓</td></tr>
-            <tr><td>Cerrar o borrar sus torneos ABIERTOS</td><td class="text-center">—</td><td class="text-center">✓ (los suyos)</td><td class="text-center text-success font-bold">✓ (todos)</td></tr>
-            <tr><td>Reabrir o borrar torneos ya CERRADOS</td><td class="text-center">—</td><td class="text-center">—</td><td class="text-center text-success font-bold">✓</td></tr>
-            <tr><td>Gestionar admins, código y expulsar miembros</td><td class="text-center">—</td><td class="text-center">—</td><td class="text-center text-success font-bold">✓</td></tr>
-          </tbody>
-        </table>
-      </section>
+      <details class="card perm-accordion">
+        <summary class="perm-summary">
+          <div>
+            <h2>Matriz de Permisos ${mg ? 'del Grupo' : ''}</h2>
+            <div class="text-xs muted">Toca para desplegar qué puede hacer cada rol</div>
+          </div>
+          <span class="perm-chevron" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </span>
+        </summary>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Acción</th><th class="text-center">Espectador</th><th class="text-center">Miembro</th><th class="text-center text-warning">Admin ${mg ? 'del Grupo' : ''}</th></tr></thead>
+            <tbody>
+              <tr><td>Ver canchas, ranking y perfiles</td><td class="text-center">${mg ? 'Solo link' : '✓'}</td><td class="text-center">✓</td><td class="text-center text-success font-bold">✓</td></tr>
+              <tr><td>Subir foto y editar su propio perfil</td><td class="text-center">—</td><td class="text-center">✓</td><td class="text-center text-success font-bold">✓</td></tr>
+              <tr><td>Crear nuevos grupos (ej. viaje / club)</td><td class="text-center">—</td><td class="text-center">✓ (Admin ahí)</td><td class="text-center text-success font-bold">✓</td></tr>
+              <tr><td>Agregar invitados rápidos y crear torneos</td><td class="text-center">—</td><td class="text-center">✓</td><td class="text-center text-success font-bold">✓</td></tr>
+              <tr><td>Cargar marcador de su partido</td><td class="text-center">—</td><td class="text-center">${s.scoringMode==='admin'?'—':s.scoringMode==='open'?'✓':'⏳ Aprobación'}</td><td class="text-center text-success font-bold">✓</td></tr>
+              <tr><td>Cerrar o borrar sus torneos ABIERTOS</td><td class="text-center">—</td><td class="text-center">✓ (los suyos)</td><td class="text-center text-success font-bold">✓ (todos)</td></tr>
+              <tr><td>Reabrir o borrar torneos ya CERRADOS</td><td class="text-center">—</td><td class="text-center">—</td><td class="text-center text-success font-bold">✓</td></tr>
+              <tr><td>Gestionar admins, código y expulsar miembros</td><td class="text-center">—</td><td class="text-center">—</td><td class="text-center text-success font-bold">✓</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
 
       ${mg && ag ? `
         <section class="card card-pad stack">
@@ -1657,6 +1667,19 @@ function renderAdminView() {
           ${adm && !cloud?`<label for="global-json-input" class="btn btn-outline btn-sm" style="cursor:pointer" onclick="ensureGlobalFileInputs()">Importar (.json)</label><button class="btn btn-outline-danger btn-sm" onclick="confirmResetDemo()">Restaurar demo</button>`:''}
         </div>
       </section>
+
+      ${mg && ag ? `
+        <section class="card card-pad stack group-danger-card">
+          <div>
+            <h2>Salir o Eliminar Grupo</h2>
+            <div class="text-xs muted">Gestiona tu permanencia en <strong>${escapeHtml(ag.name)}</strong>${adm ? ' o elimina este grupo permanentemente.' : '.'}</div>
+          </div>
+          <div class="row-wrap">
+            <button class="btn btn-outline btn-sm" onclick="confirmLeaveGroup('${ag.id}')">🚪 Salir de este grupo</button>
+            ${adm ? `<button class="btn btn-outline-danger btn-sm" onclick="confirmDeleteGroup('${ag.id}')">🗑️ Eliminar grupo</button>` : ''}
+          </div>
+        </section>
+      ` : ''}
     </div>
   `;
 }
@@ -1839,7 +1862,8 @@ async function logout() {
 function openGroupsModal() {
   if (!isMultiGroupMode()) return;
   const groups = state.groups || [];
-  const agId = state.activeGroup?.id;
+  const ag = state.activeGroup;
+  const agId = ag?.id;
   openModal(`
     <div class="row between">
       <div>
@@ -1868,7 +1892,111 @@ function openGroupsModal() {
       <button type="button" class="btn btn-primary" onclick="openCreateGroupModal()">+ Crear nuevo grupo</button>
       <button type="button" class="btn btn-outline" onclick="openJoinGroupModal()">🎟️ Unirme con código</button>
     </div>
+
+    ${ag ? `
+      <div class="group-modal-footer">
+        <span class="text-xs muted truncate">Grupo activo: <strong>${escapeHtml(ag.name)}</strong></span>
+        <div class="row" style="gap:6px">
+          <button type="button" class="btn btn-outline btn-sm" onclick="confirmLeaveGroup('${ag.id}')">🚪 Salir</button>
+          ${isAdmin() ? `<button type="button" class="btn btn-outline-danger btn-sm" onclick="confirmDeleteGroup('${ag.id}')">🗑️ Eliminar</button>` : ''}
+        </div>
+      </div>
+    ` : ''}
   `, true);
+}
+
+function confirmLeaveGroup(gid) {
+  const g = (state.groups || []).find(x => x.id === gid) || state.activeGroup;
+  if (!g) return;
+  openModal(`
+    <div class="row between"><h2>Salir del grupo</h2><button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
+    <p class="text-sm">¿Seguro que quieres salir de <strong>${escapeHtml(g.name)}</strong>?</p>
+    <p class="text-xs muted">Dejarás de ver sus canchas y torneos (si luego quieres volver, solo necesitas el código de invitación). Si eres el único Administrador, primero nombra a otro Admin o elimina el grupo.</p>
+    <div class="row" style="justify-content:flex-end">
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">Cancelar</button>
+      <button type="button" class="btn btn-danger btn-sm" onclick="executeLeaveGroup('${g.id}')">Sí, salir del grupo</button>
+    </div>
+  `, true);
+}
+
+async function executeLeaveGroup(gid) {
+  const g = (state.groups || []).find(x => x.id === gid) || state.activeGroup;
+  if (!g) return;
+  if (window.PadelCloud?.isEnabled() && window.PadelCloud?.isMultiGroupEnabled()) {
+    try {
+      await window.PadelCloud.leaveGroup(g.id);
+      ui.selectedTournamentId = null;
+      ui.selectedRound = null;
+      closeModal();
+      showToast(`Saliste de "${g.name}".`, 'info');
+      renderAll();
+    } catch (err) { showToast(err.message || 'No se pudo salir del grupo.', 'error'); }
+    return;
+  }
+  if (!localGroupsStore || localGroupsStore.groups.length <= 1) {
+    return showToast('En modo local demo debe quedar al menos 1 grupo. Crea otro primero o elimínalo desde Supabase.', 'info');
+  }
+  localGroupsStore.groups = localGroupsStore.groups.filter(x => x.id !== g.id);
+  localGroupsStore.activeGroupId = localGroupsStore.groups[0].id;
+  localStorage.setItem(GROUPS_STORAGE_KEY, JSON.stringify(localGroupsStore));
+  state = projectLocalActiveGroup(localGroupsStore);
+  ui.selectedTournamentId = state.tournaments[0]?.id || null;
+  ui.selectedRound = state.tournaments[0] ? getDefaultRoundIndex(state.tournaments[0]) : 1;
+  closeModal();
+  showToast(`Saliste de "${g.name}".`, 'info');
+  renderAll();
+}
+
+function confirmDeleteGroup(gid) {
+  if (!isAdmin()) return showToast('Solo un Administrador del grupo puede eliminarlo.', 'error');
+  const g = (state.groups || []).find(x => x.id === gid) || state.activeGroup;
+  if (!g) return;
+  openModal(`
+    <div class="row between"><h2>Eliminar grupo permanentemente</h2><button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
+    <p class="text-sm">¿Eliminar <strong>${escapeHtml(g.name)}</strong> para todos los miembros?</p>
+    <p class="text-xs muted">Esta acción borra todos los torneos, marcadores y ranking de este grupo y <strong>no se puede deshacer</strong>. Las cuentas personales de los jugadores no se borran.</p>
+    <div class="row" style="justify-content:flex-end">
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">Cancelar</button>
+      <button type="button" class="btn btn-danger btn-sm" onclick="executeDeleteGroup('${g.id}')">🗑️ Eliminar definitivamente</button>
+    </div>
+  `, true);
+}
+
+async function executeDeleteGroup(gid) {
+  if (!isAdmin()) return;
+  const g = (state.groups || []).find(x => x.id === gid) || state.activeGroup;
+  if (!g) return;
+  if (window.PadelCloud?.isEnabled() && window.PadelCloud?.isMultiGroupEnabled()) {
+    try {
+      await window.PadelCloud.deleteGroup(g.id);
+      ui.selectedTournamentId = null;
+      ui.selectedRound = null;
+      closeModal();
+      showToast(`Grupo "${g.name}" eliminado.`, 'info');
+      renderAll();
+    } catch (err) {
+      const msg = String(err?.message || '');
+      if (msg.toLowerCase().includes('delete_group') || msg.toLowerCase().includes('function')) {
+        showToast('Ejecuta la función delete_group en Supabase SQL Editor para activar el borrado de grupos.', 'error');
+      } else {
+        showToast(msg || 'No se pudo eliminar el grupo.', 'error');
+      }
+    }
+    return;
+  }
+  if (!localGroupsStore) return;
+  localGroupsStore.groups = localGroupsStore.groups.filter(x => x.id !== g.id);
+  if (!localGroupsStore.groups.length) {
+    localGroupsStore = buildLocalStoreFromSingleState(generateSeedState());
+  }
+  localGroupsStore.activeGroupId = localGroupsStore.groups[0].id;
+  localStorage.setItem(GROUPS_STORAGE_KEY, JSON.stringify(localGroupsStore));
+  state = projectLocalActiveGroup(localGroupsStore);
+  ui.selectedTournamentId = state.tournaments[0]?.id || null;
+  ui.selectedRound = state.tournaments[0] ? getDefaultRoundIndex(state.tournaments[0]) : 1;
+  closeModal();
+  showToast(`Grupo "${g.name}" eliminado.`, 'info');
+  renderAll();
 }
 
 async function switchGroup(gid) {

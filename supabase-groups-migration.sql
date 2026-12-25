@@ -742,6 +742,21 @@ begin
 exception when duplicate_object then null;
 end $$;
 
+-- 9k. Eliminar un grupo completo (solo Admin del grupo; limpia torneos, membresías e invitados huérfanos)
+create or replace function public.delete_group(p_group_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_group_admin(p_group_id) then
+    raise exception 'Solo un Administrador del grupo puede eliminarlo.';
+  end if;
+  delete from public.groups where id = p_group_id;
+  delete from public.profiles p
+  where p.user_id is null
+    and not exists (select 1 from public.group_members gm where gm.profile_id = p.id)
+    and not exists (select 1 from public.tournaments t where p.id = any(t.player_ids));
+end;
+$$;
+
 -- 12. PERMISOS DE EJECUCIÓN DE RPCs
 grant execute on function public.get_group_preview_by_code(text) to anon, authenticated;
 grant execute on function public.get_public_tournament_snapshot(uuid) to anon, authenticated;
@@ -753,4 +768,5 @@ grant execute on function public.set_group_member_role(uuid, uuid, text) to auth
 grant execute on function public.remove_group_member(uuid, uuid) to authenticated;
 grant execute on function public.regenerate_group_invite_code(uuid) to authenticated;
 grant execute on function public.update_group_settings(uuid, text, text, text, text[]) to authenticated;
+grant execute on function public.delete_group(uuid) to authenticated;
 

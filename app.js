@@ -1735,11 +1735,37 @@ function openAuthModal(tab) {
   const invCode = ui.pendingInviteCode;
 
   if (cloud) {
-    tab = tab === 'signup' ? 'signup' : 'signin';
     const logged = isLoggedIn();
+    if (logged) {
+      const ag = getActiveGroup();
+      const groupsCount = (state.groups || []).length;
+      openModal(`
+        <div class="row between"><h2>Mi Cuenta</h2><button class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
+        <div class="card card-pad row" style="gap:12px">
+          ${renderAvatar(lp, 'avatar-lg')}
+          <div class="min-w-0 flex-1">
+            <div class="font-bold truncate" style="font-size:15px">${escapeHtml(lp?.name || 'Mi cuenta')}</div>
+            ${ui.auth.email ? `<div class="text-xs muted truncate">${escapeHtml(ui.auth.email)}</div>` : ''}
+            <div class="row-wrap" style="margin-top:6px;gap:6px">
+              ${ag ? (isAdmin() ? `<span class="badge badge-warning">★ Admin · ${escapeHtml(ag.name)}</span>` : `<span class="badge badge-success">Miembro · ${escapeHtml(ag.name)}</span>`) : '<span class="badge badge-muted">Sin grupos activos</span>'}
+            </div>
+          </div>
+        </div>
+        <div class="stack" style="gap:8px">
+          ${lp ? `<button class="btn btn-outline btn-full" onclick="openPlayerModal('${lp.id}',true)">📷 Editar mi perfil y foto</button>` : ''}
+          ${isMultiGroupMode() ? (groupsCount > 0
+            ? `<button class="btn btn-outline btn-full" onclick="openGroupsModal()">🏟️ Mis grupos (${groupsCount})</button>`
+            : `<div class="grid-2"><button class="btn btn-primary" onclick="openCreateGroupModal()">+ Crear grupo</button><button class="btn btn-outline" onclick="openJoinGroupModal()">🎟️ Código</button></div>`
+          ) : ''}
+          <button class="btn btn-outline-danger btn-full" onclick="logout()">🚪 Cerrar sesión</button>
+        </div>
+      `, true);
+      return;
+    }
+
+    tab = tab === 'signup' ? 'signup' : 'signin';
     openModal(`
-      <div class="row between"><h2>Acceso al Club (Nube)</h2><button class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
-      ${logged?`<div class="callout"><span>${isAdmin()?'★ Admin':'👤 '+escapeHtml(lp?.name||'Mi cuenta')} ${ui.auth.email?`<small class="muted">(${escapeHtml(ui.auth.email)})</small>`:''}</span><button class="btn btn-outline-danger btn-sm" onclick="logout()">Salir</button></div>`:''}
+      <div class="row between"><h2>Acceso al Club</h2><button class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
       ${invCode ? `<div class="callout callout-primary text-xs"><span>🎟️ Te unirás automáticamente a <strong>${escapeHtml(invPrev?.name || `grupo ${invCode}`)}</strong> al entrar.</span></div>` : ''}
       <div class="grid-2">
         <button class="btn ${tab==='signin'?'btn-primary':'btn-outline'}" onclick="openAuthModal('signin')">Iniciar sesión</button>
